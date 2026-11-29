@@ -78,6 +78,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [emailFeedback, setEmailFeedback] = useState<{ message: string; success?: boolean } | null>(null);
 
   useWebModalEscape(visible, onClose);
 
@@ -117,75 +118,48 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   };
 
   const handleEmailSubmit = async () => {
+    if (isLoading) return;
+    setEmailFeedback(null);
     setIsLoading(true);
 
-    if (activeTab === 'register') {
-      // Rejestracja nowego konta
-      if (!name.trim()) {
-        setIsLoading(false);
-        Alert.alert('Wymagane imię', 'Podaj swoje imię lub pseudonim sąsiedzki.');
-        return;
-      }
-      if (!email.trim() || !email.includes('@')) {
-        setIsLoading(false);
-        Alert.alert('Błędny e-mail', 'Podaj poprawny adres e-mail (np. jan@poczta.pl).');
-        return;
-      }
-      if (password.length < 8) {
-        setIsLoading(false);
-        Alert.alert('Za krótkie hasło', 'Hasło musi mieć co najmniej 8 znaków.');
-        return;
-      }
-      if (password !== confirmPassword) {
-        setIsLoading(false);
-        Alert.alert('Niezgodne hasła', 'Wpisane hasła nie są identyczne. Sprawdź i popraw.');
+    try {
+      const registering = activeTab === 'register';
+      if (registering && password !== confirmPassword) {
+        setEmailFeedback({ message: 'Wpisane hasła nie są identyczne.' });
         return;
       }
 
-      const res = await AuthService.signUpWithEmail(name, email, password);
-      setIsLoading(false);
+      const result = registering
+        ? await AuthService.signUpWithEmail(name, email, password)
+        : await AuthService.signInWithEmail(email, password);
 
-      if (res.success && res.user) {
-        resetForm();
-        if (onLoginSuccess) {
-          onLoginSuccess(res.user);
-        } else {
-          onLoginProvider('email', res.user.name, res.user.email);
-        }
-        onClose();
-        Alert.alert(
-          'Konto utworzone! 🎉',
-          `Witaj, ${res.user.name}! Twoje konto e-mail zostało zarejestrowane. Możesz pisać do wystawiających i umawiać odbiory.`
-        );
+      if ('needsEmailVerification' in result && result.needsEmailVerification) {
+        setPassword('');
+        setConfirmPassword('');
+        setActiveTab('login');
+        setEmailFeedback({
+          success: true,
+          message: 'Sprawdź pocztę, także folder spam. Aktywuj konto linkiem z wiadomości, a następnie zaloguj się.',
+        });
+        return;
+      }
+
+      if (!result.success || !result.user) {
+        setEmailFeedback({ message: result.error || 'Nie udało się wykonać operacji. Spróbuj ponownie.' });
+        return;
+      }
+
+      resetForm();
+      if (onLoginSuccess) {
+        onLoginSuccess(result.user);
       } else {
-        Alert.alert(res.needsEmailVerification ? 'Potwierdź adres e-mail' : 'Błąd rejestracji', res.error || 'Nie udało się zarejestrować konta.');
+        onLoginProvider('email', result.user.name, result.user.email);
       }
-    } else {
-      // Logowanie do istniejącego konta
-      if (!email.trim() || !password) {
-        setIsLoading(false);
-        Alert.alert('Brakujące dane', 'Wpisz adres e-mail oraz hasło.');
-        return;
-      }
-
-      const res = await AuthService.signInWithEmail(email, password);
+      onClose();
+    } catch {
+      setEmailFeedback({ message: 'Nie udało się połączyć z usługą kont. Spróbuj ponownie.' });
+    } finally {
       setIsLoading(false);
-
-      if (res.success && res.user) {
-        resetForm();
-        if (onLoginSuccess) {
-          onLoginSuccess(res.user);
-        } else {
-          onLoginProvider('email', res.user.name, res.user.email);
-        }
-        onClose();
-        Alert.alert(
-          'Zalogowano! 👋',
-          `Witaj ponownie, ${res.user.name}! Twoje wiadomości i ustawienia są aktywne.`
-        );
-      } else {
-        Alert.alert('Błąd logowania', res.error || 'Nieprawidłowy e-mail lub hasło.');
-      }
     }
   };
 
@@ -305,7 +279,8 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
               <View style={styles.tabsRow}>
                 <TouchableOpacity
                   style={[styles.tabBtn, activeTab === 'register' && styles.tabBtnActive]}
-                  onPress={() => setActiveTab('register')}
+                  disabled={isLoading}
+                  onPress={() => { setEmailFeedback(null); setActiveTab('register'); }}
                   activeOpacity={0.8}
                 >
                   <MaterialCommunityIcons
@@ -321,7 +296,8 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
 
                 <TouchableOpacity
                   style={[styles.tabBtn, activeTab === 'login' && styles.tabBtnActive]}
-                  onPress={() => setActiveTab('login')}
+                  disabled={isLoading}
+                  onPress={() => { setEmailFeedback(null); setActiveTab('login'); }}
                   activeOpacity={0.8}
                 >
                   <MaterialCommunityIcons
@@ -430,6 +406,12 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                   >
                     <Text style={styles.forgotBtnText}>Nie pamiętasz hasła?</Text>
                   </TouchableOpacity>
+                )}
+
+                {emailFeedback && (
+                  <Text accessibilityRole="alert" style={[styles.emailFeedback, emailFeedback.success && styles.emailFeedbackSuccess]}>
+                    {emailFeedback.message}
+                  </Text>
                 )}
 
                 {/* Główny przycisk akcji E-mail z gradientem */}
@@ -556,6 +538,8 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
 };
 
 const styles = StyleSheet.create({
+  emailFeedback: { color: '#991B1B', backgroundColor: '#FEF2F2', borderRadius: 8, padding: 12, marginVertical: 8 },
+  emailFeedbackSuccess: { color: '#065F46', backgroundColor: '#ECFDF5' },
   safeArea: {
     flex: 1,
     backgroundColor: '#021e26',

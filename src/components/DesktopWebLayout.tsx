@@ -383,7 +383,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 accessibilityLabel="Przejdź do tablicy sąsiedzkiej"
               >
                 <MaterialCommunityIcons
-                  name="forum-outline"
+                  name="bulletin-board"
                   size={24}
                   color={activeTab === 'board' ? '#102B25' : '#FFFFFF'}
                 />
@@ -406,18 +406,10 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 accessibilityLabel="Przejdź do czatu i wiadomości"
               >
                 <MaterialCommunityIcons
-                  name="chat-processing-outline"
+                  name="forum-outline"
                   size={24}
                   color={activeTab === 'chat' ? '#102B25' : '#FFFFFF'}
                 />
-                <Text
-                  style={[
-                    styles.navLinkText,
-                    activeTab === 'chat' && styles.navLinkTextActive,
-                  ]}
-                >
-                  Czat
-                </Text>
               </TouchableOpacity>
 
               {/* Zapisane */}
@@ -443,10 +435,6 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
 
               <TouchableOpacity style={styles.navLink} onPress={onOpenNotifications} accessibilityRole="button" accessibilityLabel="Powiadomienia">
                 <MaterialCommunityIcons name="bell-outline" size={24} color="#FFFFFF" />
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.navLink} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Twoje konto">
-                <MaterialCommunityIcons name="account-outline" size={24} color="#FFFFFF" />
-                <Text style={styles.navLinkText}>Twoje Konto</Text>
               </TouchableOpacity>
 
               {/* Admin Pill (dla roli admin) */}
@@ -476,6 +464,11 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 <MaterialCommunityIcons name="plus" size={24} color="#102B25" />
                 <Text style={styles.addCtaButtonText}>Dodaj ogłoszenie</Text>
               </Pressable>
+              <View style={styles.accountDivider} />
+              <TouchableOpacity style={styles.navLink} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Twoje konto">
+                <MaterialCommunityIcons name="account-edit-outline" size={24} color="#FFFFFF" />
+                <Text style={styles.navLinkText}>Twoje Konto</Text>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -581,21 +574,20 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 {/* Tydzień kalendarzowy Pn-Nd w lekkim, czystym wydaniu */}
                 <View style={styles.heroStreakDaysRow}>
                   {calendarDays.map((day) => (
-                    <View key={day.label} style={styles.heroStreakDayPill}>
-                      <Text
-                        style={[
-                          styles.heroStreakDayLabel,
-                          day.isToday && styles.heroStreakDayLabelToday,
-                        ]}
-                      >
-                        {day.label}
-                      </Text>
+                    <View
+                      key={day.label}
+                      accessible
+                      accessibilityLabel={[day.label, day.dayNumber, day.isToday && 'dzisiaj', day.isCompleted && 'dzień serii'].filter(Boolean).join(', ')}
+                      style={[
+                        styles.heroStreakDayPill,
+                        day.isCompleted && styles.heroStreakDayDone,
+                        day.isFuture && styles.heroStreakDayFuture,
+                        day.isToday && styles.heroStreakDayToday,
+                      ]}
+                    >
                       <View
                         style={[
                           styles.heroStreakDayCircle,
-                          day.isCompleted && !day.isToday && styles.heroStreakDayDone,
-                          day.isToday && styles.heroStreakDayToday,
-                          day.isFuture && styles.heroStreakDayFuture,
                         ]}
                       >
                         <Text
@@ -1767,28 +1759,21 @@ const styles = StyleSheet.create({
     cursor: 'pointer' as any,
   },
   heroStreakDaysRow: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#F1F5F3',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: '#DCE9E2',
     padding: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
   },
   heroStreakDayPill: {
+    width: 19,
     alignItems: 'center',
-    gap: 1,
-  },
-  heroStreakDayLabel: {
-    fontSize: 8.5,
-    fontWeight: '600',
-    color: '#059669',
-    textTransform: 'uppercase',
-  },
-  heroStreakDayLabelToday: {
-    color: '#D97706',
-    fontWeight: '800',
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
   },
   heroStreakDayCircle: {
     width: 19,
@@ -1796,20 +1781,21 @@ const styles = StyleSheet.create({
     borderRadius: 9.5,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#DCFCE7',
   },
   heroStreakDayDone: {
-    backgroundColor: '#A7F3D0',
+    backgroundColor: '#DCFCE7',
+    borderColor: '#BBF7D0',
   },
   heroStreakDayToday: {
-    backgroundColor: '#FDE68A',
-    borderWidth: 1.5,
-    borderColor: '#F59E0B',
+    backgroundColor: '#065F46',
+    borderColor: '#065F46',
   },
   heroStreakDayFuture: {
-    backgroundColor: 'rgba(203, 213, 225, 0.4)',
+    backgroundColor: '#F8FAF9',
+    borderColor: 'transparent',
   },
   heroStreakDayNum: {
+    fontFamily: 'Montserrat',
     fontSize: 9.5,
     fontWeight: '700',
     color: '#064E3B',
@@ -1818,7 +1804,7 @@ const styles = StyleSheet.create({
     color: '#064E3B',
   },
   heroStreakDayNumToday: {
-    color: '#92400E',
+    color: '#FFFFFF',
     fontWeight: '900',
   },
   heroStreakDayNumFuture: {
@@ -1840,6 +1826,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'transparent',
     cursor: 'pointer' as any,
+  },
+  accountDivider: {
+    width: 1,
+    height: 40,
+    backgroundColor: 'rgba(255, 255, 255, 0.45)',
+    marginHorizontal: 6,
   },
   navLinkActive: {
     backgroundColor: '#F2FCE0',

@@ -315,6 +315,12 @@ export const AuthService = {
     });
 
     if (error) {
+      if (error.code === 'email_address_not_authorized') {
+        return { success: false, error: 'Usługa kont nie może wysłać wiadomości aktywacyjnej na ten adres. Skontaktuj się z obsługą Wystawki.' };
+      }
+      if (error.code === 'over_email_send_rate_limit' || error.code === 'over_request_rate_limit') {
+        return { success: false, error: 'Wysłano zbyt wiele prób rejestracji. Odczekaj kilka minut i spróbuj ponownie.' };
+      }
       return { success: false, error: error.message };
     }
 
@@ -362,6 +368,9 @@ export const AuthService = {
     });
 
     if (error || !data.user) {
+      if (error?.code === 'email_not_confirmed') {
+        return { success: false, error: 'Potwierdź adres e-mail linkiem z wiadomości aktywacyjnej przed zalogowaniem.' };
+      }
       return { success: false, error: 'Nieprawidłowy adres e-mail lub hasło.' };
     }
 
