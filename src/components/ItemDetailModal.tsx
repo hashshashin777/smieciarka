@@ -36,6 +36,7 @@ interface ItemDetailModalProps {
   onBlockAuthor?: (authorName: string) => void;
   onDeleteItem?: (itemId: string) => void | Promise<void>;
   onArchiveItem?: (itemId: string) => void | Promise<void>;
+  onExtendOddam?: (itemId: string) => void | Promise<void>;
 }
 
 export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
@@ -54,6 +55,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onBlockAuthor,
   onDeleteItem,
   onArchiveItem,
+  onExtendOddam,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isVoting, setIsVoting] = useState(false);
@@ -551,6 +553,17 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   Możesz oznaczyć ten przedmiot jako oddany lub bezpowrotnie usunąć ogłoszenie.
                 </Text>
                 <View style={styles.ownerActionRow}>
+                  {item.type === 'oddam' && item.status !== 'taken' && onExtendOddam && (
+                    <TouchableOpacity
+                      style={styles.ownerArchiveBtn}
+                      onPress={() => void onExtendOddam(item.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Przedłuż ogłoszenie o 14 dni"
+                    >
+                      <MaterialCommunityIcons name="clock-plus-outline" size={16} color="#047857" />
+                      <Text style={styles.ownerArchiveBtnText}>Przedłuż o 14 dni</Text>
+                    </TouchableOpacity>
+                  )}
                   {item.status === 'active' && onArchiveItem && (
                     <TouchableOpacity
                       style={styles.ownerArchiveBtn}

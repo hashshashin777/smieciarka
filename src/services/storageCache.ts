@@ -4,6 +4,7 @@ import {
   AdminAuditLogEntry,
   AdminBlockEntry,
   BoardPost,
+  ItemCategory,
   ModerationCase,
   PostItem,
   SyncAction,
@@ -37,6 +38,9 @@ const KEYS = {
   VISITOR_ID: 'smieciarka_visitor_id_v1',
   UNIQUE_VISITORS_COUNT: 'smieciarka_unique_visitors_count_v1',
   REGISTERED_ACCOUNTS_COUNT: 'smieciarka_registered_accounts_v1',
+  NOTIFICATIONS_LOG: 'smieciarka_notifications_log_v1',
+  PUSH_TOKEN: 'smieciarka_push_token_v1',
+  SCHEDULED_EXPIRY_NOTIFS: 'smieciarka_scheduled_expiry_notifs_v1',
 };
 
 export interface AdminSettings {
@@ -74,11 +78,27 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
 
 export type NeighborhoodScope = 'radius' | 'city' | 'voivodeship' | 'country';
 
+export type AppNotificationKind = 'radar_item' | 'chat_message' | 'oddam_expiring';
+
+export interface AppNotificationRecord {
+  id: string;
+  kind: AppNotificationKind;
+  title: string;
+  body: string;
+  itemId?: string;
+  createdAt: string;
+  read: boolean;
+}
+
 export interface NeighborhoodSettings {
   radiusKm: number;
   scope?: NeighborhoodScope;
   alertsEnabled: boolean;
   label?: string;
+  alertRadiusKm?: number;
+  alertCategories?: ItemCategory[];
+  chatAlertsEnabled?: boolean;
+  expiryAlertsEnabled?: boolean;
 }
 
 export const MAX_NEIGHBORHOOD_RADIUS_KM = 50;
@@ -97,6 +117,27 @@ export const NEIGHBORHOOD_SCOPE_OPTIONS: {
 
 export function clampNeighborhoodRadius(radiusKm: number): number {
   return Math.min(Math.max(Math.round(radiusKm || 2), 1), MAX_NEIGHBORHOOD_RADIUS_KM);
+}
+
+/**
+ * Normalizuje promień alertów Radaru Skarbów, wspierając również 500 m (0.5 km).
+ */
+export function clampAlertRadiusKm(radiusKm?: number): number {
+  if (typeof radiusKm !== 'number' || !Number.isFinite(radiusKm) || radiusKm <= 0) {
+    return 2;
+  }
+  if (radiusKm <= 0.75) return 0.5;
+  return Math.min(Math.max(Math.round(radiusKm), 1), MAX_NEIGHBORHOOD_RADIUS_KM);
+}
+
+/**
+ * Formatuje promień w metrach lub kilometrach na czytelną etykietę (np. "500 m" lub "2 km").
+ */
+export function formatRadiusLabel(radiusKm: number): string {
+  if (radiusKm < 1) {
+    return `${Math.round(radiusKm * 1000)} m`;
+  }
+  return `${radiusKm} km`;
 }
 
 export function getNeighborhoodScope(settings: NeighborhoodSettings): NeighborhoodScope {
@@ -318,11 +359,24 @@ export const StorageCache = {
         const parsed = JSON.parse(raw);
         const validScopes: NeighborhoodScope[] = ['radius', 'city', 'voivodeship', 'country'];
         const scope = validScopes.includes(parsed.scope) ? parsed.scope : 'radius';
+        const radiusKm = clampNeighborhoodRadius(parsed.radiusKm);
+        const alertCategories = Array.isArray(parsed.alertCategories)
+          ? (parsed.alertCategories.filter((c: unknown) => typeof c === 'string') as ItemCategory[])
+          : [];
         return {
-          radiusKm: clampNeighborhoodRadius(parsed.radiusKm),
+          radiusKm,
           scope,
           alertsEnabled:
             typeof parsed.alertsEnabled === 'boolean' ? parsed.alertsEnabled : true,
+          alertRadiusKm:
+            typeof parsed.alertRadiusKm === 'number'
+              ? clampAlertRadiusKm(parsed.alertRadiusKm)
+              : radiusKm,
+          alertCategories,
+          chatAlertsEnabled:
+            typeof parsed.chatAlertsEnabled === 'boolean' ? parsed.chatAlertsEnabled : true,
+          expiryAlertsEnabled:
+            typeof parsed.expiryAlertsEnabled === 'boolean' ? parsed.expiryAlertsEnabled : true,
         };
       }
     } catch {
@@ -332,6 +386,10 @@ export const StorageCache = {
       radiusKm: 2,
       scope: 'radius',
       alertsEnabled: true,
+      alertRadiusKm: 2,
+      alertCategories: [],
+      chatAlertsEnabled: true,
+      expiryAlertsEnabled: true,
     };
   },
 
@@ -783,6 +841,90 @@ export const StorageCache = {
       return count;
     } catch {
       return 57;
+    }
+  },
+
+  async getNotifications(): Promise<AppNotificationRecord[]> {
+    try {
+      const raw = await AsyncStorage.getItem(KEYS.NOTIFICATIONS_LOG);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async addNotification(
+    entry: Omit<AppNotificationRecord, 'id' | 'createdAt' | 'read'>
+  ): Promise<AppNotificationRecord[]> {
+    try {
+      const current = await StorageCache.getNotifications();
+      const record: AppNotificationRecord = {
+        ...entry,
+        id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        createdAt: new Date().toISOString(),
+        read: false,
+      };
+      const next = [record, ...current].slice(0, 50);
+      await AsyncStorage.setItem(KEYS.NOTIFICATIONS_LOG, JSON.stringify(next));
+      return next;
+    } catch {
+      return [];
+    }
+  },
+
+  async markAllNotificationsRead(): Promise<AppNotificationRecord[]> {
+    try {
+      const current = await StorageCache.getNotifications();
+      const next = current.map((n) => ({ ...n, read: true }));
+      await AsyncStorage.setItem(KEYS.NOTIFICATIONS_LOG, JSON.stringify(next));
+      return next;
+    } catch {
+      return [];
+    }
+  },
+
+  async clearNotifications(): Promise<void> {
+    try {
+      await AsyncStorage.removeItem(KEYS.NOTIFICATIONS_LOG);
+    } catch {
+      // Ignore cleanup error
+    }
+  },
+
+  async getPushToken(): Promise<string | null> {
+    try {
+      return await AsyncStorage.getItem(KEYS.PUSH_TOKEN);
+    } catch {
+      return null;
+    }
+  },
+
+  async savePushToken(token: string): Promise<void> {
+    try {
+      await AsyncStorage.setItem(KEYS.PUSH_TOKEN, token);
+    } catch {
+      // Ignore write error
+    }
+  },
+
+  async getScheduledExpiryNotifMap(): Promise<Record<string, string>> {
+    try {
+      const raw = await AsyncStorage.getItem(KEYS.SCHEDULED_EXPIRY_NOTIFS);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  },
+
+  async saveScheduledExpiryNotifMap(map: Record<string, string>): Promise<void> {
+    try {
+      await AsyncStorage.setItem(KEYS.SCHEDULED_EXPIRY_NOTIFS, JSON.stringify(map));
+    } catch {
+      // Ignore write error
     }
   },
 };

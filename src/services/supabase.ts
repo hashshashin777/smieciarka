@@ -482,6 +482,25 @@ export async function restoreItemInCloud(itemId: string): Promise<AppResult<void
   return ok(undefined);
 }
 
+/**
+ * Przedłuża ważność ogłoszenia „Oddam” o określoną liczbę dni (domyślnie 14 dni).
+ */
+export async function extendOddamItemInCloud(
+  itemId: string,
+  days = 14
+): Promise<AppResult<{ expiresAt: string }>> {
+  const newExpiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+  if (!supabase) {
+    return ok({ expiresAt: newExpiresAt });
+  }
+  const { error } = await supabase
+    .from('items')
+    .update({ status: 'active', expires_at: newExpiresAt })
+    .eq('id', itemId);
+  if (error) return fail('NETWORK', STRINGS_PL.errors.network, error);
+  return ok({ expiresAt: newExpiresAt });
+}
+
 export async function archiveItemInCloud(
   itemId: string,
   guestToken?: string | null
