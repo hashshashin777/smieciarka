@@ -1,153 +1,167 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AuthProvider, ItemMessage } from '../types';
+import { AuthProvider, ItemConversation, ItemMessage } from '../types';
 import { AppResult, fail, ok } from '../types/result';
-import { STRINGS_PL } from '../i18n/pl';
 import { supabase } from './supabase';
 
-const CHAT_KEY_PREFIX = 'smieciarka_chat_v2_';
+const LEGACY_CHAT_PREFIX = 'smieciarka_chat_v2_';
+const CONVERSATION_COLUMNS = 'id,item_id,item_title,owner_id,owner_name,requester_id,requester_name,created_at';
+const MESSAGE_COLUMNS = 'id,item_id,conversation_id,sender_id,sender_name,sender_provider,text,created_at';
+let subscriptionId = 0;
 
-interface CloudMessageRow {
+interface CloudConversation {
   id: string;
   item_id: string;
+  item_title: string;
+  owner_id: string;
+  owner_name: string;
+  requester_id: string;
+  requester_name: string;
+  created_at: string;
+}
+
+interface CloudMessage {
+  id: string;
+  item_id: string;
+  conversation_id: string;
   sender_id: string;
   sender_name: string;
-  sender_provider?: AuthProvider | null;
+  sender_provider: AuthProvider;
   text: string;
   created_at: string;
 }
 
-function mapCloudRow(row: CloudMessageRow): ItemMessage {
+export type ChatTarget = { itemId: string } | { conversationId: string };
+
+function mapConversation(row: CloudConversation): ItemConversation {
   return {
     id: row.id,
     itemId: row.item_id,
-    itemTitle: '',
+    itemTitle: row.item_title,
+    ownerId: row.owner_id,
+    ownerName: row.owner_name,
+    requesterId: row.requester_id,
+    requesterName: row.requester_name,
+    createdAt: row.created_at,
+  };
+}
+
+function mapMessage(row: CloudMessage): ItemMessage {
+  return {
+    id: row.id,
+    itemId: row.item_id,
+    conversationId: row.conversation_id,
     senderId: row.sender_id,
     senderName: row.sender_name,
-    senderProvider: row.sender_provider || 'email',
+    senderProvider: row.sender_provider,
     text: row.text,
     createdAt: row.created_at,
   };
 }
 
-async function readLocalMessages(itemId: string): Promise<ItemMessage[]> {
-  try {
-    const raw = await AsyncStorage.getItem(`${CHAT_KEY_PREFIX}${itemId}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+async function chatClient(userId: string) {
+  if (!supabase) return fail('NOT_CONFIGURED', 'Prywatny czat wymaga połączenia z Supabase.');
+  const { data, error } = await supabase.auth.getSession();
+  const user = data.session?.user;
+  if (error || !user || user.id !== userId || user.is_anonymous) {
+    return fail('AUTH', 'Zaloguj się, aby otworzyć prywatne rozmowy.');
   }
-}
-
-async function writeLocalMessages(itemId: string, messages: ItemMessage[]): Promise<void> {
-  try {
-    await AsyncStorage.setItem(`${CHAT_KEY_PREFIX}${itemId}`, JSON.stringify(messages));
-  } catch {
-    // Ignore local cache write failures
-  }
+  return ok(supabase);
 }
 
 export const ChatRepository = {
-  async fetchMessages(itemId: string, itemTitle = ''): Promise<AppResult<ItemMessage[]>> {
-    const local = await readLocalMessages(itemId);
+  async listConversations(userId: string, itemId?: string): Promise<AppResult<ItemConversation[]>> {
+    const client = await chatClient(userId);
+    if (!client.ok) return client;
+    const query = client.data.from('item_conversations').select(CONVERSATION_COLUMNS);
+    if (itemId) query.eq('item_id', itemId);
+    const { data, error } = await query.order('created_at', { ascending: false });
+    if (error) return fail('NETWORK', 'Nie udało się wczytać rozmów.', error);
+    return ok((data ?? []).map(mapConversation));
+  },
 
-    if (!supabase) {
-      return ok(local);
+  async findConversation(
+    userId: string,
+    target: ChatTarget,
+    ownerId?: string
+  ): Promise<AppResult<ItemConversation | null>> {
+    const client = await chatClient(userId);
+    if (!client.ok) return client;
+    const query = client.data.from('item_conversations').select(CONVERSATION_COLUMNS);
+    if ('conversationId' in target) {
+      query.eq('id', target.conversationId);
+    } else {
+      if (!ownerId) return fail('VALIDATION', 'To ogłoszenie nie obsługuje prywatnego czatu.');
+      query.eq('item_id', target.itemId).eq('requester_id', userId).eq('owner_id', ownerId);
     }
+    const { data, error } = await query.maybeSingle();
+    if (error) return fail('NETWORK', 'Nie udało się wczytać rozmowy.', error);
+    return ok(data ? mapConversation(data) : null);
+  },
 
-    const { data, error } = await supabase
+  async fetchMessages(userId: string, conversationId: string): Promise<AppResult<ItemMessage[]>> {
+    const client = await chatClient(userId);
+    if (!client.ok) return client;
+    const { data, error } = await client.data
       .from('item_messages')
-      .select('*')
-      .eq('item_id', itemId)
-      .order('created_at', { ascending: true })
+      .select(MESSAGE_COLUMNS)
+      .eq('conversation_id', conversationId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(100);
-
-    if (error) {
-      if (local.length > 0) return ok(local);
-      return fail('NETWORK', STRINGS_PL.errors.network, error);
-    }
-
-    const cloudMsgs = (data || []).map((row) => ({
-      ...mapCloudRow(row as CloudMessageRow),
-      itemTitle,
-    }));
-    const mergedMap = new Map<string, ItemMessage>();
-    for (const msg of local) mergedMap.set(msg.id, msg);
-    for (const msg of cloudMsgs) mergedMap.set(msg.id, msg);
-
-    const merged = Array.from(mergedMap.values()).sort(
-      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-    );
-    await writeLocalMessages(itemId, merged);
-    return ok(merged);
+    if (error) return fail('NETWORK', 'Nie udało się wczytać wiadomości.', error);
+    return ok((data ?? []).reverse().map(mapMessage));
   },
 
   async sendMessage(
-    itemId: string,
-    itemTitle: string,
-    text: string,
-    sender: { id: string; name: string; provider: AuthProvider }
+    userId: string,
+    target: ChatTarget,
+    messageId: string,
+    text: string
   ): Promise<AppResult<ItemMessage>> {
     const trimmed = text.trim();
-    if (!trimmed) {
-      return fail('VALIDATION', 'Wiadomość nie może być pusta.');
+    if (!trimmed || trimmed.length > 1000) {
+      return fail('VALIDATION', 'Wpisz wiadomość o długości od 1 do 1000 znaków.');
     }
-
-    const newMsg: ItemMessage = {
-      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      itemId,
-      itemTitle,
-      senderId: sender.id,
-      senderName: sender.name,
-      senderProvider: sender.provider,
-      text: trimmed,
-      createdAt: new Date().toISOString(),
-      isMyMessage: true,
-    };
-
-    const existing = await readLocalMessages(itemId);
-    await writeLocalMessages(itemId, [...existing, newMsg]);
-
-    if (supabase) {
-      let userId: string | null = null;
-      try {
-        const { data } = await supabase.auth.getSession();
-        userId = data.session?.user?.id ?? null;
-      } catch {
-        userId = null;
-      }
-
-      const { error } = await supabase.from('item_messages').insert([
-        {
-          id: newMsg.id,
-          item_id: newMsg.itemId,
-          sender_id: newMsg.senderId,
-          sender_name: newMsg.senderName,
-          sender_provider: newMsg.senderProvider,
-          user_id: userId,
-          text: newMsg.text,
-          created_at: newMsg.createdAt,
-        },
-      ]);
-
-      if (error) {
-        return fail('NETWORK', STRINGS_PL.errors.network, error);
-      }
+    const client = await chatClient(userId);
+    if (!client.ok) return client;
+    const { data, error } = await client.data.rpc('send_private_item_message', {
+      p_message_id: messageId,
+      p_text: trimmed,
+      ...('conversationId' in target
+        ? { p_conversation_id: target.conversationId }
+        : { p_item_id: target.itemId }),
+    });
+    if (error?.code === '42501') {
+      return fail('AUTH', 'Nie masz dostępu do tej rozmowy.', error);
     }
+    if (error || !data?.id || !data?.conversation_id) {
+      return fail('NETWORK', 'Nie udało się wysłać wiadomości. Spróbuj ponownie.', error);
+    }
+    return ok(mapMessage(data as CloudMessage));
+  },
 
-    return ok(newMsg);
+  subscribe(
+    filter: { conversationId: string } | { recipientId: string },
+    onMessage: (conversationId: string) => void
+  ): () => void {
+    const client = supabase;
+    if (!client) return () => {};
+    const target = 'conversationId' in filter
+      ? 'conversation_id=eq.' + filter.conversationId
+      : 'recipient_id=eq.' + filter.recipientId;
+    const channel = client.channel('private-chat-' + ++subscriptionId)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'item_messages', filter: target },
+        ({ new: row }) => {
+          if ('recipientId' in filter && row.recipient_id !== filter.recipientId) return;
+          if (typeof row.conversation_id === 'string') onMessage(row.conversation_id);
+        })
+      .subscribe();
+    return () => { void client.removeChannel(channel); };
   },
 
   async clearAllLocalChats(): Promise<void> {
-    try {
-      const keys = await AsyncStorage.getAllKeys();
-      const chatKeys = keys.filter((k) => k.startsWith(CHAT_KEY_PREFIX));
-      if (chatKeys.length > 0) {
-        await AsyncStorage.multiRemove(chatKeys);
-      }
-    } catch {
-      // Ignore cleanup errors
-    }
+    const keys = await AsyncStorage.getAllKeys();
+    const chatKeys = keys.filter((key) => key.startsWith(LEGACY_CHAT_PREFIX));
+    if (chatKeys.length > 0) await AsyncStorage.multiRemove(chatKeys);
   },
 };

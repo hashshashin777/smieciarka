@@ -246,19 +246,16 @@ export async function notifyNewRadarItem(
   }
 }
 
-export async function notifyNewChatMessage(
-  item: PostItem,
-  senderName: string,
-  text: string
-): Promise<void> {
-  const title = `💬 Nowa wiadomość: ${item.title}`;
-  const body = `${senderName}: ${text.slice(0, 120)}`;
+export async function notifyNewChatMessage(conversationId: string, recipientId: string): Promise<void> {
+  const title = 'Nowa prywatna wiadomość';
+  const body = 'Otwórz Wystawkę, aby przeczytać wiadomość.';
 
   await StorageCache.addNotification({
     kind: 'chat_message',
     title,
     body,
-    itemId: item.id,
+    conversationId,
+    recipientId,
   });
 
   if (Platform.OS === 'web') {
@@ -273,7 +270,7 @@ export async function notifyNewChatMessage(
         title,
         body,
         sound: true,
-        data: { kind: 'chat_message', itemId: item.id },
+        data: { kind: 'chat_message', conversationId, recipientId },
         ...(Platform.OS === 'android' ? { channelId: CHANNEL_CHAT } : {}),
       },
       trigger: null,

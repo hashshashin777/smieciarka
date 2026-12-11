@@ -40,6 +40,7 @@ interface WystawkaDashboardProps {
   onOpenList: (typeFilter?: 'all' | ItemType) => void;
   onOpenSaved: () => void;
   onOpenBoard: () => void;
+  onOpenMessages: () => void;
   onAddNew: () => void;
   onOpenDetail?: (item: PostItem) => void;
   savedCount: number;
@@ -80,6 +81,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
   onOpenList,
   onOpenSaved,
   onOpenBoard,
+  onOpenMessages,
   onAddNew,
   onOpenDetail,
   savedCount,
@@ -238,7 +240,9 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
                 <Text style={[styles.authStatusName, isDark && styles.textWhite]} numberOfLines={1}>
                   {currentUser.name}
                 </Text>
-                <Text style={styles.authStatusSub}>Konto aktywne • Wiadomości włączone</Text>
+                <TouchableOpacity onPress={onOpenMessages} accessibilityRole="button">
+                  <Text style={styles.authStatusSub}>Prywatne wiadomości</Text>
+                </TouchableOpacity>
               </View>
               {onRestartTutorial && (
                 <TouchableOpacity

@@ -1,401 +1,267 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  Modal,
-  TouchableOpacity,
+  ActivityIndicator,
   FlatList,
-  TextInput,
   KeyboardAvoidingView,
+  Modal,
   Platform,
-  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { THEME, APP_FONT } from '../constants/categories';
-import { PostItem, UserProfile, ItemMessage } from '../types';
-import { AuthService } from '../services/authService';
+import * as Crypto from 'expo-crypto';
+import { ItemConversation, ItemMessage, PostItem, UserProfile } from '../types';
+import { ChatRepository, ChatTarget } from '../services/chatRepository';
+import { ChatInbox } from './ChatInbox';
 
 interface ItemChatModalProps {
   visible: boolean;
   onClose: () => void;
   item: PostItem | null;
+  conversationId: string | null;
   currentUser: UserProfile | null;
-  accountsEnabled?: boolean;
-  onOpenLogin: () => void;
 }
 
-const GUEST_CHAT_PROFILE: UserProfile = {
-  id: 'guest-local',
-  name: 'Sąsiad',
-  email: '',
-  provider: 'email',
-  createdAt: new Date().toISOString(),
-};
+function ChatHeader({ title, subtitle, onBack }: { title: string; subtitle?: string; onBack: () => void }) {
+  return (
+    <View style={styles.header}>
+      <Pressable onPress={onBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Wróć">
+        <MaterialCommunityIcons name="arrow-left" size={24} color="#0F172A" />
+      </Pressable>
+      <View style={styles.headerText}>
+        <Text style={styles.heading} numberOfLines={1}>{title}</Text>
+        {subtitle ? <Text style={styles.subheading} numberOfLines={1}>{subtitle}</Text> : null}
+      </View>
+    </View>
+  );
+}
 
-const QUICK_SUGGESTIONS = [
-  'Cześć! Czy to jeszcze stoi? 👀',
-  'W którym dokładnie miejscu to leży? 📍',
-  'Będę za 15 minut odebrać! 🏃‍♂️',
-  'Czy potrzebna jest pomoc przy zniesieniu? 📦',
-];
+interface ThreadProps {
+  userId: string;
+  item: PostItem | null;
+  initialId: string | null;
+  onBack: () => void;
+}
 
-export const ItemChatModal: React.FC<ItemChatModalProps> = ({
-  visible,
-  onClose,
-  item,
-  currentUser,
-  accountsEnabled = true,
-  onOpenLogin,
-}) => {
+function PrivateThread({ userId, item, initialId, onBack }: ThreadProps) {
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [conversation, setConversation] = useState<ItemConversation | null>(null);
   const [messages, setMessages] = useState<ItemMessage[]>([]);
-  const [inputText, setInputText] = useState('');
-  const [isSending, setIsSending] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const pendingRef = useRef<{ id: string; text: string } | null>(null);
+  const scrollRef = useRef<FlatList<ItemMessage>>(null);
+  const itemId = item?.id;
+  const ownerId = item?.userId;
 
   useEffect(() => {
-    let isMounted = true;
-    if (visible && item) {
-      AuthService.getItemMessages(item.id).then((msgs) => {
-        if (isMounted) setMessages(msgs);
-      });
+    let active = true;
+    const target = initialId ? { conversationId: initialId } : itemId ? { itemId } : null;
+    if (!target) return;
+    void ChatRepository.findConversation(userId, target, ownerId).then((result) => {
+      if (!active) return;
+      setLoading(false);
+      if (!result.ok || (initialId && !result.data)) {
+        setLoadError(result.ok ? 'Nie masz dostępu do tej rozmowy.' : result.error.message);
+        return;
+      }
+      setConversation(result.data);
+      setActiveId(result.data?.id ?? null);
+    });
+    return () => { active = false; };
+  }, [initialId, itemId, ownerId, userId]);
+
+  useEffect(() => {
+    if (!activeId) return;
+    let active = true;
+    let request = 0;
+    const conversationId = activeId;
+    async function refresh() {
+      const currentRequest = ++request;
+      const result = await ChatRepository.fetchMessages(userId, conversationId);
+      if (!active || currentRequest !== request) return;
+      if (result.ok) {
+        setMessages(result.data);
+        setLoadError(null);
+      } else {
+        setLoadError(result.error.message);
+        if (result.error.code === 'AUTH') setMessages([]);
+      }
     }
+    void refresh();
+    const unsubscribe = ChatRepository.subscribe({ conversationId }, () => void refresh());
+    const timer = setInterval(() => void refresh(), 15000);
     return () => {
-      isMounted = false;
+      active = false;
+      clearInterval(timer);
+      unsubscribe();
     };
-  }, [visible, item]);
+  }, [activeId, userId]);
 
-  if (!item) return null;
-
-  const handleSendMessage = async (textToSend?: string) => {
-    const text = (textToSend || inputText).trim();
-    if (!text) return;
-
-    if (accountsEnabled && !currentUser) {
-      Alert.alert(
-        'Wymagane logowanie 💬',
-        'Aby wysyłać wiadomości do znalazców i sąsiadów, zaloguj się przez Apple, Google lub Facebook.',
-        [
-          { text: 'Zaloguj się', onPress: () => { onClose(); onOpenLogin(); } },
-          { text: 'Anuluj', style: 'cancel' },
-        ]
-      );
-      return;
-    }
-
-    const senderProfile = currentUser ?? GUEST_CHAT_PROFILE;
-    setIsSending(true);
+  async function send() {
+    const text = draft.trim();
+    const target: ChatTarget | null = activeId ? { conversationId: activeId } : itemId ? { itemId } : null;
+    if (!text || loading || loadError || sendingRef.current || !target) return;
+    sendingRef.current = true;
+    setSending(true);
+    setSendError(null);
     try {
-      const newMsg = await AuthService.sendItemMessage(item.id, item.title, text, senderProfile);
-      setMessages((prev) => [...prev, newMsg]);
-      setInputText('');
+      const pending = pendingRef.current;
+      const id = pending?.text === text ? pending.id : Crypto.randomUUID();
+      pendingRef.current = { id, text };
+      const result = await ChatRepository.sendMessage(userId, target, id, text);
+      if (!result.ok) {
+        setSendError(result.error.message);
+        return;
+      }
+      pendingRef.current = null;
+      setActiveId(result.data.conversationId);
+      setMessages((previous) =>
+        previous.some((message) => message.id === result.data.id) ? previous : [...previous, result.data]
+      );
+      setDraft('');
     } catch {
-      Alert.alert('Błąd', 'Nie udało się wysłać wiadomości.');
+      setSendError('Nie udało się wysłać wiadomości. Spróbuj ponownie.');
     } finally {
-      setIsSending(false);
+      sendingRef.current = false;
+      setSending(false);
     }
-  };
+  }
+
+  const otherName = conversation
+    ? userId === conversation.ownerId ? conversation.requesterName : conversation.ownerName
+    : item?.authorName;
+  const canSend = !loading && !loadError && !sending;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={styles.safeArea}>
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 10 : 0}
+    <>
+      <ChatHeader
+        title={conversation?.itemTitle ?? item?.title ?? 'Prywatna rozmowa'}
+        subtitle={otherName}
+        onBack={onBack}
+      />
+      <FlatList
+        ref={scrollRef}
+        data={messages}
+        keyExtractor={(message) => message.id}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.messages}
+        onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
+        ListEmptyComponent={loading ? (
+          <ActivityIndicator color="#059669" />
+        ) : (
+          <Text style={styles.notice}>{loadError ?? 'Napisz pierwszą wiadomość.'}</Text>
+        )}
+        renderItem={({ item: message }) => {
+          const mine = message.senderId === userId;
+          return (
+            <View style={[styles.bubble, mine && styles.ownBubble]}>
+              <Text style={styles.sender}>{mine ? 'Ty' : message.senderName}</Text>
+              <Text style={styles.message}>{message.text}</Text>
+            </View>
+          );
+        }}
+      />
+      {sendError || (loadError && messages.length > 0) ? (
+        <Text style={styles.error} accessibilityRole="alert">{sendError ?? loadError}</Text>
+      ) : null}
+      <View style={styles.composer}>
+        <TextInput
+          style={styles.input}
+          value={draft}
+          onChangeText={setDraft}
+          placeholder="Napisz prywatną wiadomość…"
+          placeholderTextColor="#64748B"
+          maxLength={1000}
+          editable={canSend}
+          returnKeyType="send"
+          onSubmitEditing={() => void send()}
+          accessibilityLabel="Treść prywatnej wiadomości"
+        />
+        <Pressable
+          style={[styles.send, (!canSend || !draft.trim()) && styles.disabled]}
+          disabled={!canSend || !draft.trim()}
+          onPress={() => void send()}
+          accessibilityRole="button"
+          accessibilityLabel="Wyślij prywatną wiadomość"
         >
-          {/* Header */}
-          <View style={styles.header}>
-            <TouchableOpacity onPress={onClose} style={styles.backBtn} activeOpacity={0.7}>
-              <MaterialCommunityIcons name="arrow-left" size={24} color="#0F172A" />
-            </TouchableOpacity>
+          {sending ? <ActivityIndicator color="#FFFFFF" /> : <MaterialCommunityIcons name="send" size={20} color="#FFFFFF" />}
+        </Pressable>
+      </View>
+    </>
+  );
+}
 
-            <View style={{ flex: 1, marginHorizontal: 12 }}>
-              <Text style={styles.headerTitle} numberOfLines={1}>
-                {item.title}
-              </Text>
-              <Text style={styles.headerSub} numberOfLines={1}>
-                Rozmowa z: <Text style={{ fontWeight: '700', color: THEME.primaryDark }}>{item.authorName || 'Znalazca'}</Text>
-              </Text>
-            </View>
+function ChatPanel({ item, conversationId, userId, onClose }: Omit<ItemChatModalProps, 'visible' | 'currentUser'> & { userId: string }) {
+  const [selection, setSelection] = useState(conversationId);
+  const canStart = Boolean(item?.userId && item.userId !== userId);
+  if (selection || canStart) {
+    return (
+      <PrivateThread
+        key={selection ?? item?.id}
+        userId={userId}
+        item={selection ? null : item}
+        initialId={selection}
+        onBack={selection && !conversationId ? () => setSelection(null) : onClose}
+      />
+    );
+  }
+  return (
+    <>
+      <ChatHeader title="Prywatne rozmowy" subtitle={item?.title} onBack={onClose} />
+      {item && !item.userId ? (
+        <Text style={styles.notice}>Prywatna rozmowa jest dostępna przy ogłoszeniach dodanych z konta.</Text>
+      ) : (
+        <ChatInbox userId={userId} itemId={item?.id} onSelect={(thread) => setSelection(thread.id)} />
+      )}
+    </>
+  );
+}
 
-            <View style={styles.badgeType}>
-              <MaterialCommunityIcons
-                name={item.type === 'wystawka' ? 'dump-truck' : 'gift'}
-                size={14}
-                color="#FFFFFF"
-              />
-            </View>
-          </View>
-
-          {/* Messages list */}
-          <FlatList
-            data={messages}
-            keyExtractor={(msg) => msg.id}
-            contentContainerStyle={styles.messagesList}
-            showsVerticalScrollIndicator={false}
-            ListEmptyComponent={
-              <View style={styles.emptyMessages}>
-                <MaterialCommunityIcons name="chat-outline" size={44} color="#94A3B8" />
-                <Text style={styles.emptyTitle}>Brak wcześniejszych wiadomości</Text>
-                <Text style={styles.emptySub}>
-                  Napisz do wystawiającego lub wybierz szybkie pytanie poniżej!
-                </Text>
-              </View>
-            }
-            renderItem={({ item: msg }) => {
-              const isMine = msg.isMyMessage || msg.senderId === currentUser?.id;
-              return (
-                <View style={[styles.msgRow, isMine ? styles.msgRowRight : styles.msgRowLeft]}>
-                  <View style={[styles.msgBubble, isMine ? styles.msgBubbleRight : styles.msgBubbleLeft]}>
-                    <Text style={[styles.msgSender, isMine && styles.msgSenderRight]}>
-                      {isMine ? 'Ty' : msg.senderName}
-                    </Text>
-                    <Text style={[styles.msgText, isMine && styles.msgTextRight]}>
-                      {msg.text}
-                    </Text>
-                    <Text style={[styles.msgTime, isMine && styles.msgTimeRight]}>
-                      {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </Text>
-                  </View>
-                </View>
-              );
-            }}
+export function ItemChatModal({ visible, onClose, item, conversationId, currentUser }: ItemChatModalProps) {
+  if (!visible || !currentUser) return null;
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={styles.safeArea}>
+        <KeyboardAvoidingView style={styles.panel} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ChatPanel
+            key={currentUser.id + ':' + (conversationId ?? item?.id ?? 'inbox')}
+            item={item}
+            conversationId={conversationId}
+            userId={currentUser.id}
+            onClose={onClose}
           />
-
-          {/* Quick suggestions pills */}
-          <View style={styles.suggestionsContainer}>
-            <Text style={styles.suggestionsTitle}>Szybkie pytania:</Text>
-            <View style={styles.suggestionsRow}>
-              {QUICK_SUGGESTIONS.map((suggestion, idx) => (
-                <TouchableOpacity
-                  key={idx}
-                  style={[styles.suggestionPill, isSending && { opacity: 0.5 }]}
-                  disabled={isSending}
-                  onPress={() => handleSendMessage(suggestion)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.suggestionText}>{suggestion}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-
-          {/* Input Bar */}
-          <View style={styles.inputBar}>
-            <TextInput
-              style={styles.textInput}
-              placeholder={
-                !accountsEnabled || currentUser
-                  ? 'Napisz wiadomość o wystawce...'
-                  : 'Zaloguj się, aby napisać wiadomość...'
-              }
-              placeholderTextColor="#94A3B8"
-              value={inputText}
-              onChangeText={setInputText}
-              returnKeyType="send"
-              onSubmitEditing={() => handleSendMessage()}
-              editable={!isSending}
-            />
-            <TouchableOpacity
-              style={[styles.sendBtn, !inputText.trim() && styles.sendBtnDisabled]}
-              onPress={() => handleSendMessage()}
-              disabled={!inputText.trim() || isSending}
-              activeOpacity={0.8}
-            >
-              <MaterialCommunityIcons name="send" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-    backgroundColor: '#FFFFFF',
-  },
-  backBtn: {
-    padding: 6,
-    borderRadius: 20,
-    backgroundColor: '#F8FAFC',
-  },
-  headerTitle: {
-    fontFamily: APP_FONT,
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  headerSub: {
-    fontFamily: APP_FONT,
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  badgeType: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: THEME.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  messagesList: {
-    padding: 16,
-    paddingBottom: 24,
-  },
-  emptyMessages: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 40,
-    paddingHorizontal: 20,
-  },
-  emptyTitle: {
-    fontFamily: APP_FONT,
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#334155',
-    marginTop: 10,
-  },
-  emptySub: {
-    fontFamily: APP_FONT,
-    fontSize: 12.5,
-    color: '#94A3B8',
-    textAlign: 'center',
-    marginTop: 4,
-  },
-  msgRow: {
-    flexDirection: 'row',
-    marginBottom: 12,
-  },
-  msgRowRight: {
-    justifyContent: 'flex-end',
-  },
-  msgRowLeft: {
-    justifyContent: 'flex-start',
-  },
-  msgBubble: {
-    maxWidth: '82%',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  msgBubbleRight: {
-    backgroundColor: '#059669',
-    borderBottomRightRadius: 4,
-  },
-  msgBubbleLeft: {
-    backgroundColor: '#F1F5F9',
-    borderBottomLeftRadius: 4,
-  },
-  msgSender: {
-    fontFamily: APP_FONT,
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: '#64748B',
-    marginBottom: 3,
-  },
-  msgSenderRight: {
-    color: '#A7F3D0',
-  },
-  msgText: {
-    fontFamily: APP_FONT,
-    fontSize: 14,
-    color: '#0F172A',
-    lineHeight: 19,
-  },
-  msgTextRight: {
-    color: '#FFFFFF',
-    fontWeight: '500',
-  },
-  msgTime: {
-    fontFamily: APP_FONT,
-    fontSize: 10,
-    color: '#94A3B8',
-    alignSelf: 'flex-end',
-    marginTop: 4,
-  },
-  msgTimeRight: {
-    color: '#D1FAE5',
-  },
-  suggestionsContainer: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: '#F8FAFC',
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  suggestionsTitle: {
-    fontFamily: APP_FONT,
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
-    marginBottom: 6,
-  },
-  suggestionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  suggestionPill: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  suggestionText: {
-    fontFamily: APP_FONT,
-    fontSize: 11.5,
-    color: '#334155',
-    fontWeight: '600',
-  },
-  inputBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
-    gap: 10,
-  },
-  textInput: {
-    flex: 1,
-    height: 42,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 21,
-    paddingHorizontal: 16,
-    fontSize: 14,
-    fontFamily: APP_FONT,
-    color: '#0F172A',
-  },
-  sendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#059669',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sendBtnDisabled: {
-    backgroundColor: '#CBD5E1',
-  },
+  safeArea: { flex: 1, backgroundColor: '#F8FAFC' },
+  panel: { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center', backgroundColor: '#FFFFFF' },
+  header: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 10, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  headerText: { flex: 1 },
+  back: { padding: 6 },
+  heading: { color: '#0F172A', fontSize: 18, fontWeight: '700' },
+  subheading: { color: '#475569', marginTop: 3 },
+  messages: { padding: 16, gap: 10, flexGrow: 1 },
+  notice: { color: '#475569', textAlign: 'center', padding: 18 },
+  bubble: { alignSelf: 'flex-start', maxWidth: '84%', borderRadius: 14, padding: 12, backgroundColor: '#F1F5F9' },
+  ownBubble: { alignSelf: 'flex-end', backgroundColor: '#D1FAE5' },
+  sender: { color: '#334155', fontWeight: '700', fontSize: 12, marginBottom: 4 },
+  message: { color: '#0F172A', fontSize: 15 },
+  composer: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderTopWidth: 1, borderTopColor: '#E2E8F0' },
+  input: { flex: 1, minHeight: 44, paddingHorizontal: 12, color: '#0F172A', borderRadius: 10, backgroundColor: '#F1F5F9' },
+  send: { padding: 12, borderRadius: 10, backgroundColor: '#047857' },
+  disabled: { opacity: 0.45 },
+  error: { paddingHorizontal: 14, paddingVertical: 8, color: '#B91C1C' },
 });

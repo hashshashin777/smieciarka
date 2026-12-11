@@ -86,6 +86,8 @@ export interface AppNotificationRecord {
   title: string;
   body: string;
   itemId?: string;
+  conversationId?: string;
+  recipientId?: string;
   createdAt: string;
   read: boolean;
 }
@@ -874,10 +876,14 @@ export const StorageCache = {
     }
   },
 
-  async markAllNotificationsRead(): Promise<AppNotificationRecord[]> {
+  async markAllNotificationsRead(userId?: string): Promise<AppNotificationRecord[]> {
     try {
       const current = await StorageCache.getNotifications();
-      const next = current.map((n) => ({ ...n, read: true }));
+      const next = current.map((notification) =>
+        notification.kind === 'chat_message' && notification.recipientId !== userId
+          ? notification
+          : { ...notification, read: true }
+      );
       await AsyncStorage.setItem(KEYS.NOTIFICATIONS_LOG, JSON.stringify(next));
       return next;
     } catch {

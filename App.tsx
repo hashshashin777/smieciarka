@@ -60,6 +60,7 @@ import { CityOption } from './src/constants/cities';
 import { BannerSlotId } from './src/constants/banners';
 import { calculateDistance } from './src/utils/helpers';
 import { AuthService } from './src/services/authService';
+import { ChatRepository } from './src/services/chatRepository';
 import { BoardRepository, CloudBoardRow, mapCloudRowToBoardPost } from './src/services/boardRepository';
 import { useAndroidBackHandler } from './src/hooks/useAndroidBackHandler';
 import { useDeepLinks } from './src/hooks/useDeepLinks';
@@ -255,6 +256,7 @@ export default function App() {
   const [isLoginModalVisible, setIsLoginModalVisible] = useState(false);
   const [isChatModalVisible, setIsChatModalVisible] = useState(false);
   const [chatItem, setChatItem] = useState<PostItem | null>(null);
+  const [chatConversationId, setChatConversationId] = useState<string | null>(null);
 
   const neighborhoodSettingsRef = useRef(neighborhoodSettings);
   neighborhoodSettingsRef.current = neighborhoodSettings;
@@ -262,12 +264,15 @@ export default function App() {
   userLocationRef.current = userCoords;
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
-  const chatItemRef = useRef(chatItem);
-  chatItemRef.current = chatItem;
   const isChatModalVisibleRef = useRef(isChatModalVisible);
   isChatModalVisibleRef.current = isChatModalVisible;
-  const savedItemIdsRef = useRef(savedItemIds);
-  savedItemIdsRef.current = savedItemIds;
+
+  const openChatConversation = useCallback((conversationId: string) => {
+    setChatItem(null);
+    setChatConversationId(conversationId);
+    setDetailItem(null);
+    setIsChatModalVisible(true);
+  }, []);
 
   const checkAuthAfterSplash = async () => {
     setShowWelcome(false);
@@ -477,24 +482,19 @@ export default function App() {
 
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as
-        | { kind?: string; itemId?: string }
+        | { kind?: string; itemId?: string; conversationId?: string; recipientId?: string }
         | undefined;
+      if (data?.kind === 'chat_message') {
+        if (typeof data.conversationId === 'string' && data.recipientId === currentUserRef.current?.id) {
+          openChatConversation(data.conversationId);
+        }
+        return;
+      }
       const itemId = typeof data?.itemId === 'string' ? data.itemId : null;
       if (!itemId) return;
 
       if (response.actionIdentifier === ACTION_EXTEND_14_DAYS) {
         void handleExtendOddam14Days(itemId);
-        return;
-      }
-
-      if (data?.kind === 'chat_message') {
-        const target = itemsRef.current.find((it) => it.id === itemId);
-        if (target) {
-          setChatItem(target);
-          setIsChatModalVisible(true);
-        } else {
-          handleOpenItemById(itemId);
-        }
         return;
       }
 
@@ -504,9 +504,9 @@ export default function App() {
     return () => {
       subscription.remove();
     };
-  }, [handleExtendOddam14Days, handleOpenItemById]);
+  }, [handleExtendOddam14Days, handleOpenItemById, openChatConversation]);
 
-  // Supabase Realtime: Radar Skarbów (nowe wystawki) + Alerty czatu
+  // Supabase Realtime: Radar Skarbów (nowe wystawki)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
 
@@ -544,53 +544,23 @@ export default function App() {
           }
         }
       )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'item_messages' },
-        async (payload) => {
-          const msgRow = payload.new as {
-            id?: string;
-            item_id?: string;
-            sender_id?: string;
-            sender_name?: string;
-            text?: string;
-          };
-          if (!msgRow?.item_id || !msgRow?.text) return;
-
-          const me = currentUserRef.current;
-          if (me && msgRow.sender_id === me.id) return;
-
-          // Nie powiadamiaj, jeśli użytkownik ma właśnie otwarty ten czat
-          if (isChatModalVisibleRef.current && chatItemRef.current?.id === msgRow.item_id) {
-            return;
-          }
-
-          const targetItem = itemsRef.current.find((it) => it.id === msgRow.item_id);
-          if (!targetItem) return;
-
-          const isOwner = Boolean(
-            me && (targetItem.userId === me.id || targetItem.authorName === me.name)
-          );
-          const isSaved = savedItemIdsRef.current.includes(targetItem.id);
-          if (!isOwner && !isSaved) return;
-
-          if (neighborhoodSettingsRef.current.chatAlertsEnabled !== false) {
-            await notifyNewChatMessage(
-              targetItem,
-              msgRow.sender_name || 'Sąsiad',
-              msgRow.text
-            );
-            const updatedLog = await StorageCache.getNotifications();
-            setNotificationsLog(updatedLog);
-          }
-        }
-      )
       .subscribe();
 
     return () => {
       supabase?.removeChannel(radarChannel);
     };
   }, []);
+
+  const chatUserId = adminSettings.accountsEnabled ? currentUser?.id : undefined;
+  useEffect(() => {
+    if (!chatUserId) return;
+    return ChatRepository.subscribe({ recipientId: chatUserId }, async (conversationId) => {
+      if (currentUserRef.current?.id !== chatUserId || isChatModalVisibleRef.current ||
+        neighborhoodSettingsRef.current.chatAlertsEnabled === false) return;
+      await notifyNewChatMessage(conversationId, chatUserId);
+      setNotificationsLog(await StorageCache.getNotifications());
+    });
+  }, [chatUserId]);
 
   // Harmonogram przypomnień o wygasających ogłoszeniach „Oddam” użytkownika
   useEffect(() => {
@@ -1438,21 +1408,18 @@ export default function App() {
     );
   };
 
-  const handleOpenChat = (item: PostItem | null) => {
-    if (!item) return;
-    setChatItem(item);
-    if (!adminSettings.accountsEnabled || currentUser) {
-      setIsChatModalVisible(true);
-    } else {
-      Alert.alert(
-        'Wymagane logowanie 💬',
-        'Konta w aplikacji służą do bezpiecznego pisania i odbierania wiadomości o wystawkach.\n\nCzy chcesz się teraz zarejestrować lub zalogować przez Apple, Google, Facebook lub adres e-mail?',
-        [
-          { text: 'Zarejestruj / Zaloguj', onPress: () => setIsLoginModalVisible(true) },
-          { text: 'Kontynuuj jako Gość', style: 'cancel' },
-        ]
-      );
+  const handleOpenChat = (item: PostItem | null = null) => {
+    if (!adminSettings.accountsEnabled) return;
+    if (!currentUser) {
+      setDetailItem(null);
+      setIsLoginModalVisible(true);
+      return;
     }
+    if (item && !item.userId) return;
+    setChatItem(item);
+    setChatConversationId(null);
+    setDetailItem(null);
+    setIsChatModalVisible(true);
   };
 
   // Handlery Panelu Administratora
@@ -1834,12 +1801,17 @@ export default function App() {
     return msLeft <= 48 * 60 * 60 * 1000;
   });
 
+  const visibleNotifications = notificationsLog.filter((notification) =>
+    notification.kind !== 'chat_message' || Boolean(
+      chatUserId && notification.conversationId && notification.recipientId === chatUserId
+    )
+  );
   const unreadNotificationsCount =
-    notificationsLog.filter((n) => !n.read).length + expiringOddamItems.length;
+    visibleNotifications.filter((notification) => !notification.read).length + expiringOddamItems.length;
 
   const openNotificationsModal = () => {
     setNotificationsVisible(true);
-    StorageCache.markAllNotificationsRead()
+    StorageCache.markAllNotificationsRead(chatUserId)
       .then((updated) => setNotificationsLog(updated))
       .catch(() => {});
   };
@@ -1921,19 +1893,16 @@ export default function App() {
                       );
                     })}
 
-                    {notificationsLog.map((notif) => (
+                    {visibleNotifications.map((notif) => (
                       <TouchableOpacity
                         key={notif.id}
                         style={styles.notifCard}
                         activeOpacity={0.8}
                         onPress={() => {
-                          if (!notif.itemId) return;
                           close();
-                          const target = items.find((it) => it.id === notif.itemId);
-                          if (notif.kind === 'chat_message' && target) {
-                            setChatItem(target);
-                            setIsChatModalVisible(true);
-                          } else {
+                          if (notif.kind === 'chat_message' && notif.conversationId) {
+                            openChatConversation(notif.conversationId);
+                          } else if (notif.itemId) {
                             handleOpenItemById(notif.itemId);
                           }
                         }}
@@ -1955,7 +1924,7 @@ export default function App() {
                       ))}
 
                     {expiringOddamItems.length === 0 &&
-                      notificationsLog.length === 0 &&
+                      visibleNotifications.length === 0 &&
                       !items.some((item) => savedItemIds.includes(item.id) && !isItemActive(item)) && (
                         <Text style={{ color: '#64748B', paddingVertical: 12 }}>
                           Brak nowych powiadomień. Radar Skarbów czuwa w Twojej okolicy!
@@ -2018,6 +1987,7 @@ export default function App() {
             currentUser={currentUser}
             onOpenAuth={openAccount}
             onOpenNotifications={openNotificationsModal}
+            onOpenConversation={(conversation) => openChatConversation(conversation.id)}
             onOpenAdmin={() => setIsAdminModalVisible(true)}
             ecoStats={ecoStats}
             usersCount={registeredCount}
@@ -2118,6 +2088,7 @@ export default function App() {
               }}
               onOpenSaved={() => setViewMode('saved')}
               onOpenBoard={() => setViewMode('board')}
+              onOpenMessages={() => handleOpenChat()}
               onAddNew={() => setIsAddModalVisible(true)}
               onOpenDetail={(item) => setDetailItem(item)}
               savedCount={savedItemIds.length + savedBoardPostIds.length}
@@ -2624,9 +2595,8 @@ export default function App() {
           visible={isChatModalVisible}
           onClose={() => setIsChatModalVisible(false)}
           item={chatItem}
+          conversationId={chatConversationId}
           currentUser={adminSettings.accountsEnabled ? currentUser : null}
-          accountsEnabled={adminSettings.accountsEnabled}
-          onOpenLogin={() => setIsLoginModalVisible(true)}
         />
 
         {/* Panel Administratora */}

@@ -14,7 +14,7 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Slider from '@react-native-community/slider';
-import { PostItem, ItemType, BoardPost, UserProfile } from '../types';
+import { ItemConversation, PostItem, ItemType, BoardPost, UserProfile } from '../types';
 import { CATEGORIES } from '../constants/categories';
 import { CityOption, getCityDisplayLabel } from '../constants/cities';
 import { calculateDistance, formatRelativeTime, safeOpenUrl, formatRemainingCountdown } from '../utils/helpers';
@@ -63,6 +63,7 @@ interface DesktopWebLayoutProps {
   currentUser: UserProfile | null;
   onOpenAuth: () => void;
   onOpenNotifications: () => void;
+  onOpenConversation: (conversation: ItemConversation) => void;
   onOpenAdmin: () => void;
   ecoStats: EcoStats;
   usersCount: number | null;
@@ -102,6 +103,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   currentUser,
   onOpenAuth,
   onOpenNotifications,
+  onOpenConversation,
   onOpenAdmin,
   ecoStats,
   usersCount,
@@ -1525,10 +1527,10 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
           {/* WIDOK: CZAT I WIADOMOŚCI */}
           {activeTab === 'chat' && (
             <DesktopChatView
-              items={items}
-              currentUser={currentUser}
+              currentUser={adminSettings.accountsEnabled ? currentUser : null}
+              accountsEnabled={adminSettings.accountsEnabled}
               onOpenAuth={onOpenAuth}
-              onOpenDetail={onOpenDetail}
+              onOpenConversation={onOpenConversation}
             />
           )}
         </View>

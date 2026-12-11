@@ -519,21 +519,20 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
               onPress={onOpenChat}
               activeOpacity={0.85}
               accessibilityRole="button"
-              accessibilityLabel="Napisz wiadomość na temat tej wystawki"
+              accessibilityLabel="Otwórz prywatne rozmowy o ogłoszeniu"
+              disabled={!accountsEnabled || !item.userId}
             >
               <View style={styles.chatActionIconBox}>
                 <MaterialCommunityIcons name="chat-processing" size={20} color="#FFFFFF" />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.chatActionTitle}>
-                  {item.type === 'wystawka' ? 'Zapytaj o wystawkę / Napisz' : 'Napisz wiadomość do oddającego'}
+                  {item.userId && item.userId === currentUser?.id ? 'Rozmowy o ogłoszeniu' : 'Napisz prywatnie do autora'}
                 </Text>
                 <Text style={styles.chatActionSub}>
-                  {!accountsEnabled
-                    ? 'Zadaj pytanie o przedmiot na czacie'
-                    : currentUser
-                    ? `Czat aktywny jako: ${currentUser.name}`
-                    : 'Wymaga konta (Apple, Google, Facebook)'}
+                  {!accountsEnabled || !item.userId
+                    ? 'Prywatne rozmowy są dostępne przy ogłoszeniach dodanych z konta'
+                    : currentUser ? 'Wiadomości widzą uczestnicy rozmowy' : 'Zaloguj się, aby napisać wiadomość'}
                 </Text>
               </View>
               <MaterialCommunityIcons name="chevron-right" size={20} color="#059669" />
