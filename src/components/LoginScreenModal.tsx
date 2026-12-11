@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   Modal,
+  Pressable,
   TouchableOpacity,
   ScrollView,
   TextInput,
@@ -12,6 +13,7 @@ import {
   Alert,
   ActivityIndicator,
   Image,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { safeOpenUrl } from '../utils/helpers';
@@ -61,6 +63,9 @@ const socialProviders = (['facebook', 'apple'] as const).filter((provider) =>
 
 type AuthTab = 'register' | 'login';
 
+const WEB_PANEL_MAX_WIDTH = 440;
+const WEB_PANEL_INSET = 12;
+
 export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   visible,
   onClose,
@@ -68,6 +73,9 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   onLoginSuccess,
   onContinueAsGuest,
 }) => {
+  const isWeb = Platform.OS === 'web';
+  const { width, height } = useWindowDimensions();
+
   // Tryb: rejestracja nowego konta vs logowanie do istniejącego
   const [activeTab, setActiveTab] = useState<AuthTab>('register');
 
@@ -185,13 +193,33 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   return (
     <Modal
       visible={visible}
-      animationType="slide"
-      transparent={false}
+      animationType={isWeb ? 'fade' : 'slide'}
+      transparent={isWeb}
+      accessibilityLabel={isWeb ? 'Logowanie i rejestracja' : undefined}
       onRequestClose={onContinueAsGuest}
     >
-      <SafeAreaView style={styles.safeArea}>
+      {isWeb && (
+        <Pressable
+          style={[StyleSheet.absoluteFill, styles.webBackdrop]}
+          onPress={onClose}
+          accessible={false}
+          focusable={false}
+        />
+      )}
+      <SafeAreaView
+        style={isWeb ? [styles.webPanel, {
+          width: Math.min(WEB_PANEL_MAX_WIDTH, width - WEB_PANEL_INSET * 2),
+          maxHeight: height - WEB_PANEL_INSET * 2,
+        }] : styles.safeArea}
+      >
         {/* Pasek górny z przyciskiem zamknięcia do trybu Gość */}
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, isWeb && styles.webTopBar]}>
+          {isWeb && (
+            <View style={styles.webBrand}>
+              <Image source={require('../assets/icon.png')} style={styles.webLogo} />
+              <Text accessibilityRole="header" style={styles.webTitle}>Konto Wystawki</Text>
+            </View>
+          )}
           <TouchableOpacity
             style={styles.closeBtn}
             onPress={onContinueAsGuest}
@@ -206,39 +234,41 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
 
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={{ flex: 1 }}
+          style={isWeb ? styles.webScrollArea : styles.fill}
         >
           <ScrollView
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[styles.scrollContent, isWeb && styles.webScrollContent]}
+            showsVerticalScrollIndicator={isWeb}
             keyboardShouldPersistTaps="handled"
           >
-            {/* Logo i Nagłówek */}
-            <View style={styles.brandSection}>
-              <View style={styles.logoBadge}>
-                <Image
-                  source={require('../assets/icon.png')}
-                  style={styles.logoImage}
-                  resizeMode="cover"
-                />
-              </View>
-              <Text style={styles.brandTitle}>Wystawka zero-waste</Text>
-              <Text style={styles.brandSlogan}>Daj rzeczom drugie życie.</Text>
-              <Text style={styles.brandSub}>Konto służy do bezpiecznej wymiany wiadomości o wystawkach</Text>
-            </View>
+            {!isWeb && (
+              <>
+                <View style={styles.brandSection}>
+                  <View style={styles.logoBadge}>
+                    <Image
+                      source={require('../assets/icon.png')}
+                      style={styles.logoImage}
+                      resizeMode="cover"
+                    />
+                  </View>
+                  <Text style={styles.brandTitle}>Wystawka zero-waste</Text>
+                  <Text style={styles.brandSlogan}>Daj rzeczom drugie życie.</Text>
+                  <Text style={styles.brandSub}>Konto służy do bezpiecznej wymiany wiadomości o wystawkach</Text>
+                </View>
 
-            {/* Karta informacyjna o przeznaczeniu kont */}
-            <View style={styles.infoBox}>
-              <View style={styles.infoIconBox}>
-                <MaterialCommunityIcons name="chat-processing-outline" size={22} color="#10B981" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.infoTitle}>Po co jest konto?</Text>
-                <Text style={styles.infoText}>
-                  Przeglądanie i dodawanie wystawek jest bezpłatne i otwarte dla każdego. Konto jest potrzebne, aby <Text style={{ fontWeight: '800', color: '#10B981' }}>pisać i odbierać wiadomości</Text> o odbiorach bez spamu.
-                </Text>
-              </View>
-            </View>
+                <View style={styles.infoBox}>
+                  <View style={styles.infoIconBox}>
+                    <MaterialCommunityIcons name="chat-processing-outline" size={22} color="#10B981" />
+                  </View>
+                  <View style={styles.fill}>
+                    <Text style={styles.infoTitle}>Po co jest konto?</Text>
+                    <Text style={styles.infoText}>
+                      Przeglądanie i dodawanie wystawek jest bezpłatne i otwarte dla każdego. Konto jest potrzebne, aby <Text style={{ fontWeight: '800', color: '#10B981' }}>pisać i odbierać wiadomości</Text> o odbiorach bez spamu.
+                    </Text>
+                  </View>
+                </View>
+              </>
+            )}
 
             {(process.env.EXPO_PUBLIC_GOOGLE_AUTH_ENABLED === 'true' || socialProviders.length > 0) && (
             <>
@@ -275,7 +305,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
             )}
 
             {/* Formularz E-mail: Zakładki Rejestracja / Logowanie */}
-            <View style={styles.emailCard}>
+            <View style={isWeb ? styles.webEmailCard : styles.emailCard}>
               <View style={styles.tabsRow}>
                 <TouchableOpacity
                   style={[styles.tabBtn, activeTab === 'register' && styles.tabBtnActive]}
@@ -448,38 +478,48 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
             </View>
 
             {/* Separator "LUB BEZ LOGOWANIA" */}
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>LUB KORZYSTAJ BEZ KONTA</Text>
-              <View style={styles.dividerLine} />
-            </View>
+            {!isWeb && (
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>LUB KORZYSTAJ BEZ KONTA</Text>
+                <View style={styles.dividerLine} />
+              </View>
+            )}
 
             {/* Przycisk Trybu Gość */}
             <TouchableOpacity
-              style={styles.guestBtn}
+              style={isWeb ? styles.webGuestBtn : styles.guestBtn}
               onPress={onContinueAsGuest}
               activeOpacity={0.85}
               accessibilityRole="button"
               accessibilityLabel="Kontynuuj jako gość bez logowania"
             >
-              <View style={styles.guestIconBox}>
-                <MaterialCommunityIcons name="account-arrow-right-outline" size={22} color="#10B981" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.guestBtnTitle}>Przeglądaj jako Gość</Text>
-                <Text style={styles.guestBtnSub}>
-                  Mapa, lista i dodawanie wystawek w 100% bez logowania
-                </Text>
-              </View>
-              <MaterialCommunityIcons name="chevron-right" size={22} color="#10B981" />
+              {isWeb ? (
+                <Text style={styles.webGuestText}>Przeglądaj bez konta</Text>
+              ) : (
+                <>
+                  <View style={styles.guestIconBox}>
+                    <MaterialCommunityIcons name="account-arrow-right-outline" size={22} color="#10B981" />
+                  </View>
+                  <View style={styles.fill}>
+                    <Text style={styles.guestBtnTitle}>Przeglądaj jako Gość</Text>
+                    <Text style={styles.guestBtnSub}>
+                      Mapa, lista i dodawanie wystawek w 100% bez logowania
+                    </Text>
+                  </View>
+                  <MaterialCommunityIcons name="chevron-right" size={22} color="#10B981" />
+                </>
+              )}
             </TouchableOpacity>
 
             {/* Stopka informacyjna i linki prawne */}
-            <Text style={styles.footerNote}>
-              🛡️ Szanujemy Twoją prywatność. Dodawanie znalezisk nie wymaga logowania.
-            </Text>
+            {!isWeb && (
+              <Text style={styles.footerNote}>
+                🛡️ Szanujemy Twoją prywatność. Dodawanie znalezisk nie wymaga logowania.
+              </Text>
+            )}
 
-            <View style={styles.legalLinksRow}>
+            <View style={[styles.legalLinksRow, isWeb && styles.webLegalLinksRow]}>
               <TouchableOpacity
                 onPress={() =>
                   void safeOpenUrl(
@@ -538,6 +578,70 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
 };
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  webBackdrop: {
+    backgroundColor: 'rgba(2, 18, 24, 0.44)',
+  },
+  webPanel: {
+    alignSelf: 'center',
+    marginVertical: 'auto',
+    flexShrink: 1,
+    overflow: 'hidden',
+    backgroundColor: '#0A232C',
+    borderWidth: 1,
+    borderColor: '#36535B',
+    borderRadius: 20,
+    boxShadow: '0 16px 48px rgba(0, 0, 0, 0.28)',
+  },
+  webTopBar: {
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 14,
+  },
+  webBrand: {
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  webLogo: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+  },
+  webTitle: {
+    flexShrink: 1,
+    fontFamily: APP_FONT,
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  webScrollArea: {
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  webScrollContent: { paddingBottom: 18 },
+  webEmailCard: { width: '100%' },
+  webGuestBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    marginTop: 8,
+    paddingHorizontal: 12,
+  },
+  webGuestText: {
+    fontFamily: APP_FONT,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#A7F3D0',
+  },
+  webLegalLinksRow: {
+    marginTop: 4,
+    paddingBottom: 0,
+  },
   emailFeedback: { color: '#991B1B', backgroundColor: '#FEF2F2', borderRadius: 8, padding: 12, marginVertical: 8 },
   emailFeedbackSuccess: { color: '#065F46', backgroundColor: '#ECFDF5' },
   safeArea: {
