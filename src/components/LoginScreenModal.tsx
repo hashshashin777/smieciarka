@@ -65,6 +65,20 @@ type AuthTab = 'register' | 'login';
 
 const WEB_PANEL_MAX_WIDTH = 440;
 const WEB_PANEL_INSET = 12;
+const isWeb = Platform.OS === 'web';
+
+const webColors = {
+  text: '#17382E',
+  muted: '#4D645B',
+  accent: '#08674B',
+  border: '#82988D',
+  divider: '#DBE7DF',
+  mint: '#E5F3EA',
+};
+
+const iconColor = isWeb ? webColors.muted : '#94A3B8';
+const tabAccent = isWeb ? webColors.accent : '#10B981';
+const placeholderColor = isWeb ? webColors.muted : '#64748B';
 
 export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   visible,
@@ -73,7 +87,6 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   onLoginSuccess,
   onContinueAsGuest,
 }) => {
-  const isWeb = Platform.OS === 'web';
   const { width, height } = useWindowDimensions();
 
   // Tryb: rejestracja nowego konta vs logowanie do istniejącego
@@ -228,7 +241,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
             accessibilityLabel="Zamknij i kontynuuj jako gość"
             accessibilityRole="button"
           >
-            <MaterialCommunityIcons name="close" size={24} color="#94A3B8" />
+            <MaterialCommunityIcons name="close" size={24} color={iconColor} />
           </TouchableOpacity>
         </View>
 
@@ -316,7 +329,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                   <MaterialCommunityIcons
                     name="account-plus-outline"
                     size={18}
-                    color={activeTab === 'register' ? '#10B981' : '#94A3B8'}
+                    color={activeTab === 'register' ? tabAccent : iconColor}
                     style={{ marginRight: 6 }}
                   />
                   <Text style={[styles.tabBtnText, activeTab === 'register' && styles.tabBtnTextActive]}>
@@ -333,7 +346,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                   <MaterialCommunityIcons
                     name="login-variant"
                     size={18}
-                    color={activeTab === 'login' ? '#10B981' : '#94A3B8'}
+                    color={activeTab === 'login' ? tabAccent : iconColor}
                     style={{ marginRight: 6 }}
                   />
                   <Text style={[styles.tabBtnText, activeTab === 'login' && styles.tabBtnTextActive]}>
@@ -348,11 +361,11 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                   <View style={styles.inputGroup}>
                     <Text style={styles.inputLabel}>Imię i nazwisko / Nick sąsiedzki</Text>
                     <View style={styles.inputBox}>
-                      <MaterialCommunityIcons name="account-outline" size={20} color="#94A3B8" />
+                      <MaterialCommunityIcons name="account-outline" size={20} color={iconColor} />
                       <TextInput
                         style={styles.inputField}
                         placeholder="np. Ania z Centrum lub Marek"
-                        placeholderTextColor="#64748B"
+                        placeholderTextColor={placeholderColor}
                         value={name}
                         onChangeText={setName}
                         autoCapitalize="words"
@@ -365,11 +378,11 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>Adres e-mail</Text>
                   <View style={styles.inputBox}>
-                    <MaterialCommunityIcons name="email-outline" size={20} color="#94A3B8" />
+                    <MaterialCommunityIcons name="email-outline" size={20} color={iconColor} />
                     <TextInput
                       style={styles.inputField}
                       placeholder="twoj.email@poczta.pl"
-                      placeholderTextColor="#64748B"
+                      placeholderTextColor={placeholderColor}
                       value={email}
                       onChangeText={setEmail}
                       keyboardType="email-address"
@@ -383,11 +396,11 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>Hasło</Text>
                   <View style={styles.inputBox}>
-                    <MaterialCommunityIcons name="lock-outline" size={20} color="#94A3B8" />
+                    <MaterialCommunityIcons name="lock-outline" size={20} color={iconColor} />
                     <TextInput
                       style={styles.inputField}
                       placeholder="Minimum 6 znaków"
-                      placeholderTextColor="#64748B"
+                      placeholderTextColor={placeholderColor}
                       value={password}
                       onChangeText={setPassword}
                       secureTextEntry={!showPassword}
@@ -402,7 +415,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                       <MaterialCommunityIcons
                         name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                         size={20}
-                        color="#94A3B8"
+                        color={iconColor}
                       />
                     </TouchableOpacity>
                   </View>
@@ -412,11 +425,11 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                   <View style={styles.inputGroup}>
                     <Text style={styles.inputLabel}>Powtórz hasło</Text>
                     <View style={styles.inputBox}>
-                      <MaterialCommunityIcons name="lock-check-outline" size={20} color="#94A3B8" />
+                      <MaterialCommunityIcons name="lock-check-outline" size={20} color={iconColor} />
                       <TextInput
                         style={styles.inputField}
                         placeholder="Wpisz ponownie hasło"
-                        placeholderTextColor="#64748B"
+                        placeholderTextColor={placeholderColor}
                         value={confirmPassword}
                         onChangeText={setConfirmPassword}
                         secureTextEntry={!showPassword}
@@ -452,7 +465,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                   activeOpacity={0.85}
                 >
                   <LinearGradient
-                    colors={['#10B981', '#059669']}
+                    colors={isWeb ? ['#087354', '#075F45'] : ['#10B981', '#059669']}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                     style={styles.submitBtn}
@@ -580,18 +593,18 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   webBackdrop: {
-    backgroundColor: 'rgba(2, 18, 24, 0.44)',
+    backgroundColor: 'rgba(16, 43, 35, 0.32)',
   },
   webPanel: {
     alignSelf: 'center',
     marginVertical: 'auto',
     flexShrink: 1,
     overflow: 'hidden',
-    backgroundColor: '#0A232C',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#36535B',
+    borderColor: webColors.divider,
     borderRadius: 20,
-    boxShadow: '0 16px 48px rgba(0, 0, 0, 0.28)',
+    boxShadow: '0 16px 48px rgba(16, 43, 35, 0.22)',
   },
   webTopBar: {
     alignItems: 'center',
@@ -600,6 +613,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 14,
+    backgroundColor: '#F3FAF5',
+    borderBottomWidth: 1,
+    borderBottomColor: webColors.divider,
   },
   webBrand: {
     flexShrink: 1,
@@ -617,13 +633,13 @@ const styles = StyleSheet.create({
     fontFamily: APP_FONT,
     fontSize: 18,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: webColors.text,
   },
   webScrollArea: {
     flexShrink: 1,
     minHeight: 0,
   },
-  webScrollContent: { paddingBottom: 18 },
+  webScrollContent: { paddingTop: 12, paddingBottom: 16 },
   webEmailCard: { width: '100%' },
   webGuestBtn: {
     alignItems: 'center',
@@ -636,7 +652,7 @@ const styles = StyleSheet.create({
     fontFamily: APP_FONT,
     fontSize: 13,
     fontWeight: '700',
-    color: '#A7F3D0',
+    color: webColors.accent,
   },
   webLegalLinksRow: {
     marginTop: 4,
@@ -658,7 +674,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: isWeb ? webColors.mint : 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -760,6 +776,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#FFFFFF',
+    borderWidth: isWeb ? 1 : 0,
+    borderColor: webColors.border,
     borderRadius: 14,
     paddingVertical: 13,
     paddingHorizontal: 16,
@@ -780,13 +798,13 @@ const styles = StyleSheet.create({
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    backgroundColor: isWeb ? webColors.divider : 'rgba(255, 255, 255, 0.15)',
   },
   dividerText: {
     fontFamily: APP_FONT,
     fontSize: 11,
     fontWeight: '800',
-    color: '#94A3B8',
+    color: iconColor,
     letterSpacing: 0.8,
   },
   emailCard: {
@@ -800,7 +818,7 @@ const styles = StyleSheet.create({
   },
   tabsRow: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    backgroundColor: isWeb ? '#F0F5F2' : 'rgba(0, 0, 0, 0.3)',
     borderRadius: 12,
     padding: 4,
     marginBottom: 16,
@@ -814,18 +832,18 @@ const styles = StyleSheet.create({
     borderRadius: 9,
   },
   tabBtnActive: {
-    backgroundColor: 'rgba(16, 185, 129, 0.2)',
+    backgroundColor: isWeb ? webColors.mint : 'rgba(16, 185, 129, 0.2)',
     borderWidth: 1,
-    borderColor: '#10B981',
+    borderColor: isWeb ? '#6A9B82' : '#10B981',
   },
   tabBtnText: {
     fontFamily: APP_FONT,
     fontSize: 13,
     fontWeight: '700',
-    color: '#94A3B8',
+    color: iconColor,
   },
   tabBtnTextActive: {
-    color: '#FFFFFF',
+    color: isWeb ? webColors.accent : '#FFFFFF',
     fontWeight: '800',
   },
   formContainer: {
@@ -838,15 +856,15 @@ const styles = StyleSheet.create({
     fontFamily: APP_FONT,
     fontSize: 12,
     fontWeight: '700',
-    color: '#CBD5E1',
+    color: isWeb ? webColors.text : '#CBD5E1',
     marginLeft: 2,
   },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    backgroundColor: isWeb ? '#FBFDFB' : 'rgba(0, 0, 0, 0.35)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    borderColor: isWeb ? webColors.border : 'rgba(255, 255, 255, 0.15)',
     borderRadius: 12,
     paddingHorizontal: 12,
     height: 46,
@@ -856,7 +874,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: APP_FONT,
     fontSize: 14,
-    color: '#FFFFFF',
+    color: isWeb ? webColors.text : '#FFFFFF',
   },
   forgotBtn: {
     alignSelf: 'flex-end',
@@ -866,7 +884,7 @@ const styles = StyleSheet.create({
   forgotBtnText: {
     fontFamily: APP_FONT,
     fontSize: 12,
-    color: '#38BDF8',
+    color: isWeb ? webColors.accent : '#38BDF8',
     fontWeight: '600',
   },
   submitBtnWrapper: {
@@ -874,7 +892,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
     shadowColor: '#10B981',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
+    shadowOpacity: isWeb ? 0.16 : 0.4,
     shadowRadius: 8,
     elevation: 4,
   },
@@ -953,16 +971,16 @@ const styles = StyleSheet.create({
     fontFamily: APP_FONT,
     fontSize: 12,
     fontWeight: '700',
-    color: '#34D399',
+    color: isWeb ? webColors.muted : '#34D399',
   },
   legalDot: {
     fontSize: 12,
-    color: '#475569',
+    color: isWeb ? webColors.muted : '#475569',
   },
   legalDangerText: {
     fontFamily: APP_FONT,
     fontSize: 12,
     fontWeight: '700',
-    color: '#F87171',
+    color: isWeb ? '#9D3A3A' : '#F87171',
   },
 });
