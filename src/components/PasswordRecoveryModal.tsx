@@ -1,25 +1,47 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { Modal, View, Text, TextInput, Button, StyleSheet } from 'react-native';
 import { supabase } from '../services/supabase';
 
+let recoveryUserId: string | null = null;
+const recoveryListeners = new Set<() => void>();
+
+function setRecoveryUser(userId: string | null) {
+  if (recoveryUserId === userId) return;
+  recoveryUserId = userId;
+  recoveryListeners.forEach((listener) => listener());
+}
+
+function subscribeToRecovery(listener: () => void) {
+  recoveryListeners.add(listener);
+  return () => { recoveryListeners.delete(listener); };
+}
+
+// Capture the recovery event even when App is still loading its fonts.
+supabase?.auth.onAuthStateChange((event, session) => {
+  if (event === 'PASSWORD_RECOVERY') {
+    setRecoveryUser(session?.user.id ?? null);
+  } else if (recoveryUserId && session?.user.id !== recoveryUserId) {
+    setRecoveryUser(null);
+  }
+});
+
 export function PasswordRecoveryModal() {
-  const [visible, setVisible] = useState(false);
+  const activeRecoveryUser = useSyncExternalStore(subscribeToRecovery, () => recoveryUserId, () => null);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!supabase) return;
-    let active = true;
-    const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (active && event === 'PASSWORD_RECOVERY') setVisible(true);
-    });
-    return () => { active = false; data.subscription.unsubscribe(); };
-  }, []);
+  const close = () => {
+    if (busy) return;
+    setRecoveryUser(null);
+    setPassword('');
+    setConfirmation('');
+    setMessage('');
+  };
 
   const save = async () => {
-    if (busy) return;
+    if (busy || !activeRecoveryUser || activeRecoveryUser !== recoveryUserId) return;
     if (password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
       setMessage('Hasło musi mieć co najmniej 8 znaków, literę i cyfrę.');
       return;
@@ -39,7 +61,7 @@ export function PasswordRecoveryModal() {
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => { if (!busy) setVisible(false); }}>
+    <Modal visible={!!activeRecoveryUser} transparent animationType="fade" onRequestClose={close}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <Text style={styles.title}>Ustaw nowe hasło</Text>
@@ -47,7 +69,7 @@ export function PasswordRecoveryModal() {
           <TextInput style={styles.input} accessibilityLabel="Powtórz nowe hasło" placeholder="Powtórz nowe hasło" secureTextEntry autoCapitalize="none" value={confirmation} onChangeText={setConfirmation} editable={!busy} />
           {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
           <Button title={busy ? 'Zapisywanie…' : 'Zapisz hasło'} onPress={() => void save()} disabled={busy} color="#059669" />
-          <Button title="Zamknij" onPress={() => setVisible(false)} disabled={busy} />
+          <Button title="Zamknij" onPress={close} disabled={busy} />
         </View>
       </View>
     </Modal>
