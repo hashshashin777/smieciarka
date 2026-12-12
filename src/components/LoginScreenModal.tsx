@@ -230,7 +230,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
           {isWeb && (
             <View style={styles.webBrand}>
               <Image source={require('../assets/icon.png')} style={styles.webLogo} />
-              <Text accessibilityRole="header" style={styles.webTitle}>Konto Wystawki</Text>
+              <Text accessibilityRole="header" style={styles.webTitle}>Twoje Konto</Text>
             </View>
           )}
           <TouchableOpacity
