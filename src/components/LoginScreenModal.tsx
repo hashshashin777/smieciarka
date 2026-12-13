@@ -399,7 +399,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                     <MaterialCommunityIcons name="lock-outline" size={20} color={iconColor} />
                     <TextInput
                       style={styles.inputField}
-                      placeholder="Minimum 6 znaków"
+                      placeholder={activeTab === 'register' ? 'Minimum 8 znaków' : 'Wpisz hasło'}
                       placeholderTextColor={placeholderColor}
                       value={password}
                       onChangeText={setPassword}
