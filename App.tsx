@@ -27,6 +27,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 
 import {
   PostItem,
@@ -59,6 +60,7 @@ import { CityOption } from './src/constants/cities';
 import { BannerSlotId } from './src/constants/banners';
 import { calculateDistance } from './src/utils/helpers';
 import { AuthService } from './src/services/authService';
+import { ChatRepository } from './src/services/chatRepository';
 import { BoardRepository, CloudBoardRow, mapCloudRowToBoardPost } from './src/services/boardRepository';
 import { useAndroidBackHandler } from './src/hooks/useAndroidBackHandler';
 import { useDeepLinks } from './src/hooks/useDeepLinks';
@@ -70,11 +72,22 @@ import {
   EcoStats,
   NeighborhoodSettings,
   AdminSettings,
+  AppNotificationRecord,
   DEFAULT_ADMIN_SETTINGS,
   clampNeighborhoodRadius,
   getNeighborhoodLabel,
   isDistanceInNeighborhood,
 } from './src/services/storageCache';
+import {
+  ACTION_EXTEND_14_DAYS,
+  cancelOddamExpiryReminder,
+  formatRadarSummary,
+  matchesRadarCriteria,
+  notifyNewChatMessage,
+  notifyNewRadarItem,
+  registerForPushNotificationsAsync,
+  scheduleOddamExpiryReminder,
+} from './src/services/notifications';
 import {
   CloudItemRow,
   mapCloudRowToPostItem,
@@ -84,6 +97,7 @@ import {
   voteStillThereInCloud,
   voteTakenInCloud,
   restoreItemInCloud,
+  extendOddamItemInCloud,
   archiveItemInCloud,
   deleteItemFromCloud,
   reportItemInCloud,
@@ -234,12 +248,31 @@ export default function App() {
   const [registeredCount, setRegisteredCount] = useState<number | null>(null);
   const [accountVisible, setAccountVisible] = useState(false);
   const [notificationsVisible, setNotificationsVisible] = useState(false);
+  const [notificationsLog, setNotificationsLog] = useState<AppNotificationRecord[]>([]);
+  const [extendingItemId, setExtendingItemId] = useState<string | null>(null);
   const [realOnlineCount, setRealOnlineCount] = useState<number>(1);
   const [isAdminModalVisible, setIsAdminModalVisible] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [isLoginModalVisible, setIsLoginModalVisible] = useState(false);
   const [isChatModalVisible, setIsChatModalVisible] = useState(false);
   const [chatItem, setChatItem] = useState<PostItem | null>(null);
+  const [chatConversationId, setChatConversationId] = useState<string | null>(null);
+
+  const neighborhoodSettingsRef = useRef(neighborhoodSettings);
+  neighborhoodSettingsRef.current = neighborhoodSettings;
+  const userLocationRef = useRef(userCoords);
+  userLocationRef.current = userCoords;
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+  const isChatModalVisibleRef = useRef(isChatModalVisible);
+  isChatModalVisibleRef.current = isChatModalVisible;
+
+  const openChatConversation = useCallback((conversationId: string) => {
+    setChatItem(null);
+    setChatConversationId(conversationId);
+    setDetailItem(null);
+    setIsChatModalVisible(true);
+  }, []);
 
   const checkAuthAfterSplash = async () => {
     setShowWelcome(false);
@@ -375,6 +408,189 @@ export default function App() {
   }, []);
 
   useDeepLinks(handleOpenItemById);
+
+  const handleExtendOddam14Days = useCallback(async (itemId: string) => {
+    setExtendingItemId(itemId);
+    try {
+      const res = await extendOddamItemInCloud(itemId, 14);
+      if (!res.ok) {
+        Alert.alert('Błąd', 'Nie udało się przedłużyć ogłoszenia. Spróbuj ponownie.');
+        return;
+      }
+      const nextExpiresAt = res.data.expiresAt;
+      let updatedTarget: PostItem | null = null;
+      setItems((prev) => {
+        const next = prev.map((it) => {
+          if (it.id !== itemId) return it;
+          updatedTarget = {
+            ...it,
+            status: 'active',
+            expiresAt: nextExpiresAt,
+            durationDays: 14,
+          };
+          return updatedTarget;
+        });
+        StorageCache.saveCachedItems(next);
+        return next;
+      });
+      setDetailItem((prev) =>
+        prev && prev.id === itemId
+          ? { ...prev, status: 'active', expiresAt: nextExpiresAt, durationDays: 14 }
+          : prev
+      );
+      setSelectedMapItem((prev) =>
+        prev && prev.id === itemId
+          ? { ...prev, status: 'active', expiresAt: nextExpiresAt, durationDays: 14 }
+          : prev
+      );
+      if (updatedTarget) {
+        await scheduleOddamExpiryReminder(
+          updatedTarget,
+          neighborhoodSettingsRef.current.expiryAlertsEnabled !== false
+        );
+      }
+      Alert.alert(
+        'Przedłużono o 14 dni! ⏳',
+        'Twoje ogłoszenie „Oddam” jest ponownie aktywne przez kolejne 14 dni.'
+      );
+    } finally {
+      setExtendingItemId(null);
+    }
+  }, []);
+
+  // Rejestracja powiadomień Push + obsługa kliknięcia powiadomienia / akcji "Przedłuż o 14 dni"
+  useEffect(() => {
+    StorageCache.getNotifications().then(setNotificationsLog).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const anyAlertsEnabled =
+      neighborhoodSettings.alertsEnabled ||
+      neighborhoodSettings.chatAlertsEnabled !== false ||
+      neighborhoodSettings.expiryAlertsEnabled !== false;
+    if (anyAlertsEnabled) {
+      registerForPushNotificationsAsync().catch(() => {});
+    }
+  }, [
+    neighborhoodSettings.alertsEnabled,
+    neighborhoodSettings.chatAlertsEnabled,
+    neighborhoodSettings.expiryAlertsEnabled,
+  ]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data as
+        | { kind?: string; itemId?: string; conversationId?: string; recipientId?: string }
+        | undefined;
+      if (data?.kind === 'chat_message') {
+        if (typeof data.conversationId === 'string' && data.recipientId === currentUserRef.current?.id) {
+          openChatConversation(data.conversationId);
+        }
+        return;
+      }
+      const itemId = typeof data?.itemId === 'string' ? data.itemId : null;
+      if (!itemId) return;
+
+      if (response.actionIdentifier === ACTION_EXTEND_14_DAYS) {
+        void handleExtendOddam14Days(itemId);
+        return;
+      }
+
+      handleOpenItemById(itemId);
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [handleExtendOddam14Days, handleOpenItemById, openChatConversation]);
+
+  // Supabase Realtime: Radar Skarbów (nowe wystawki)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const radarChannel = supabase
+      .channel('radar-skarbow-alerts')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'items' },
+        async (payload) => {
+          const row = payload.new as CloudItemRow | undefined;
+          if (!row?.id) return;
+
+          const newItem = mapCloudRowToPostItem(row);
+          const me = currentUserRef.current;
+          if (me && (newItem.userId === me.id || newItem.authorName === me.name)) {
+            return;
+          }
+
+          setItems((prev) => {
+            if (prev.some((it) => it.id === newItem.id)) return prev;
+            const next = [newItem, ...prev];
+            StorageCache.saveCachedItems(next);
+            return next;
+          });
+
+          const match = matchesRadarCriteria(
+            newItem,
+            neighborhoodSettingsRef.current,
+            userLocationRef.current
+          );
+          if (match.matches && match.distanceKm !== null) {
+            await notifyNewRadarItem(newItem, match.distanceKm);
+            const updatedLog = await StorageCache.getNotifications();
+            setNotificationsLog(updatedLog);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase?.removeChannel(radarChannel);
+    };
+  }, []);
+
+  const chatUserId = adminSettings.accountsEnabled ? currentUser?.id : undefined;
+  useEffect(() => {
+    if (!chatUserId) return;
+    return ChatRepository.subscribe({ recipientId: chatUserId }, async (conversationId) => {
+      if (currentUserRef.current?.id !== chatUserId || isChatModalVisibleRef.current ||
+        neighborhoodSettingsRef.current.chatAlertsEnabled === false) return;
+      await notifyNewChatMessage(conversationId, chatUserId);
+      setNotificationsLog(await StorageCache.getNotifications());
+    });
+  }, [chatUserId]);
+
+  // Harmonogram przypomnień o wygasających ogłoszeniach „Oddam” użytkownika
+  useEffect(() => {
+    const expiryEnabled = neighborhoodSettings.expiryAlertsEnabled !== false;
+    let cancelled = false;
+
+    async function syncExpiryReminders() {
+      for (const item of items) {
+        if (cancelled) break;
+        if (item.type !== 'oddam' || item.status !== 'active' || !item.expiresAt) continue;
+
+        const isUserOwned = Boolean(
+          (currentUser && (item.userId === currentUser.id || item.authorName === currentUser.name)) ||
+            (await StorageCache.getGuestItemToken(item.id))
+        );
+        if (!isUserOwned) continue;
+
+        if (expiryEnabled) {
+          await scheduleOddamExpiryReminder(item, true);
+        } else {
+          await cancelOddamExpiryReminder(item.id);
+        }
+      }
+    }
+
+    syncExpiryReminders().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [items, currentUser, neighborhoodSettings.expiryAlertsEnabled]);
 
   useEffect(() => {
     if (!pendingDeepLinkItemId) return;
@@ -1192,21 +1408,18 @@ export default function App() {
     );
   };
 
-  const handleOpenChat = (item: PostItem | null) => {
-    if (!item) return;
-    setChatItem(item);
-    if (!adminSettings.accountsEnabled || currentUser) {
-      setIsChatModalVisible(true);
-    } else {
-      Alert.alert(
-        'Wymagane logowanie 💬',
-        'Konta w aplikacji służą do bezpiecznego pisania i odbierania wiadomości o wystawkach.\n\nCzy chcesz się teraz zarejestrować lub zalogować przez Apple, Google, Facebook lub adres e-mail?',
-        [
-          { text: 'Zarejestruj / Zaloguj', onPress: () => setIsLoginModalVisible(true) },
-          { text: 'Kontynuuj jako Gość', style: 'cancel' },
-        ]
-      );
+  const handleOpenChat = (item: PostItem | null = null) => {
+    if (!adminSettings.accountsEnabled) return;
+    if (!currentUser) {
+      setDetailItem(null);
+      setIsLoginModalVisible(true);
+      return;
     }
+    if (item && !item.userId) return;
+    setChatItem(item);
+    setChatConversationId(null);
+    setDetailItem(null);
+    setIsChatModalVisible(true);
   };
 
   // Handlery Panelu Administratora
@@ -1578,6 +1791,31 @@ export default function App() {
 
   if (!fontsLoaded && !fontError) return null;
 
+  const expiringOddamItems = items.filter((item) => {
+    if (item.type !== 'oddam' || item.status === 'taken') return false;
+    const isOwned = Boolean(
+      currentUser && (item.userId === currentUser.id || item.authorName === currentUser.name)
+    );
+    if (!isOwned || !item.expiresAt) return false;
+    const msLeft = new Date(item.expiresAt).getTime() - Date.now();
+    return msLeft <= 48 * 60 * 60 * 1000;
+  });
+
+  const visibleNotifications = notificationsLog.filter((notification) =>
+    notification.kind !== 'chat_message' || Boolean(
+      chatUserId && notification.conversationId && notification.recipientId === chatUserId
+    )
+  );
+  const unreadNotificationsCount =
+    visibleNotifications.filter((notification) => !notification.read).length + expiringOddamItems.length;
+
+  const openNotificationsModal = () => {
+    setNotificationsVisible(true);
+    StorageCache.markAllNotificationsRead(chatUserId)
+      .then((updated) => setNotificationsLog(updated))
+      .catch(() => {});
+  };
+
   return (
     <SafeAreaProvider>
       <PasswordRecoveryModal />
@@ -1596,13 +1834,104 @@ export default function App() {
                   </TouchableOpacity>
                 </>
               ) : (
-                <ScrollView style={{ maxHeight: 250 }}>
-                  {items.some(item => savedItemIds.includes(item.id) && !isItemActive(item)) ? (
-                    items.filter(item => savedItemIds.includes(item.id) && !isItemActive(item)).map(item => (
-                      <Text key={item.id} style={{ paddingVertical: 8 }}>Ogłoszenie „{item.title}” nie jest już aktywne.</Text>
-                    ))
-                  ) : <Text>Brak powiadomień.</Text>}
-                </ScrollView>
+                <View style={{ gap: 10 }}>
+                  <View style={styles.radarStatusBanner}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.radarStatusTitle}>
+                        📡 Radar Skarbów: {neighborhoodSettings.alertsEnabled ? 'Aktywny' : 'Wyłączony'}
+                      </Text>
+                      <Text style={styles.radarStatusSub}>
+                        {formatRadarSummary(neighborhoodSettings)}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.radarConfigBtn}
+                      onPress={() => {
+                        close();
+                        setIsNeighborhoodModalVisible(true);
+                      }}
+                    >
+                      <Text style={styles.radarConfigBtnText}>Ustawienia</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <ScrollView style={{ maxHeight: 300 }}>
+                    {expiringOddamItems.map((item) => {
+                      const expired = item.expiresAt
+                        ? new Date(item.expiresAt).getTime() <= Date.now()
+                        : false;
+                      const isBusy = extendingItemId === item.id;
+                      return (
+                        <View key={`exp_${item.id}`} style={styles.notifCard}>
+                          <Text style={styles.notifCardTitle}>
+                            {expired ? '⚠️ Ogłoszenie wygasło' : '⏳ Wygasa wkrótce'}: „{item.title}”
+                          </Text>
+                          <Text style={styles.notifCardBody}>
+                            Typ Oddam • Nadal aktualne? Przedłuż widoczność jednym kliknięciem.
+                          </Text>
+                          <View style={styles.notifActionsRow}>
+                            <TouchableOpacity
+                              style={styles.extend14Btn}
+                              disabled={isBusy}
+                              onPress={() => void handleExtendOddam14Days(item.id)}
+                            >
+                              <Text style={styles.extend14BtnText}>
+                                {isBusy ? 'Przedłużanie...' : 'Przedłuż o 14 dni'}
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.notifLinkBtn}
+                              onPress={() => {
+                                close();
+                                setDetailItem(item);
+                              }}
+                            >
+                              <Text style={styles.notifLinkBtnText}>Zobacz</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      );
+                    })}
+
+                    {visibleNotifications.map((notif) => (
+                      <TouchableOpacity
+                        key={notif.id}
+                        style={styles.notifCard}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          close();
+                          if (notif.kind === 'chat_message' && notif.conversationId) {
+                            openChatConversation(notif.conversationId);
+                          } else if (notif.itemId) {
+                            handleOpenItemById(notif.itemId);
+                          }
+                        }}
+                      >
+                        <Text style={styles.notifCardTitle}>{notif.title}</Text>
+                        <Text style={styles.notifCardBody}>{notif.body}</Text>
+                      </TouchableOpacity>
+                    ))}
+
+                    {items
+                      .filter((item) => savedItemIds.includes(item.id) && !isItemActive(item))
+                      .map((item) => (
+                        <View key={`saved_${item.id}`} style={styles.notifCard}>
+                          <Text style={styles.notifCardTitle}>Zapisane ogłoszenie nieaktywne</Text>
+                          <Text style={styles.notifCardBody}>
+                            Ogłoszenie „{item.title}” nie jest już aktywne.
+                          </Text>
+                        </View>
+                      ))}
+
+                    {expiringOddamItems.length === 0 &&
+                      visibleNotifications.length === 0 &&
+                      !items.some((item) => savedItemIds.includes(item.id) && !isItemActive(item)) && (
+                        <Text style={{ color: '#64748B', paddingVertical: 12 }}>
+                          Brak nowych powiadomień. Radar Skarbów czuwa w Twojej okolicy!
+                        </Text>
+                      )}
+                  </ScrollView>
+                </View>
               )}
               <TouchableOpacity accessibilityRole="button" onPress={close}>
                 <Text style={{ color: '#047857', paddingVertical: 8 }}>Zamknij</Text>
@@ -1625,8 +1954,11 @@ export default function App() {
             <TouchableOpacity style={styles.mobileAccountButton} onPress={() => setViewMode('saved')} accessibilityRole="button" accessibilityLabel="Zapisane">
               <MaterialCommunityIcons name="heart-outline" size={24} color="#047857" />
             </TouchableOpacity>
-            <TouchableOpacity style={styles.mobileAccountButton} onPress={() => setNotificationsVisible(true)} accessibilityRole="button" accessibilityLabel="Powiadomienia">
-              <MaterialCommunityIcons name="bell-outline" size={24} color="#047857" />
+            <TouchableOpacity style={styles.mobileAccountButton} onPress={openNotificationsModal} accessibilityRole="button" accessibilityLabel="Powiadomienia">
+              <View>
+                <MaterialCommunityIcons name="bell-outline" size={24} color="#047857" />
+                {unreadNotificationsCount > 0 && <View style={styles.notifBadgeDot} />}
+              </View>
             </TouchableOpacity>
           </View>
         )}
@@ -1654,7 +1986,8 @@ export default function App() {
             onTakeItem={(item) => handleVoteTaken(item.id)}
             currentUser={currentUser}
             onOpenAuth={openAccount}
-            onOpenNotifications={() => setNotificationsVisible(true)}
+            onOpenNotifications={openNotificationsModal}
+            onOpenConversation={(conversation) => openChatConversation(conversation.id)}
             onOpenAdmin={() => setIsAdminModalVisible(true)}
             ecoStats={ecoStats}
             usersCount={registeredCount}
@@ -1755,6 +2088,7 @@ export default function App() {
               }}
               onOpenSaved={() => setViewMode('saved')}
               onOpenBoard={() => setViewMode('board')}
+              onOpenMessages={() => handleOpenChat()}
               onAddNew={() => setIsAddModalVisible(true)}
               onOpenDetail={(item) => setDetailItem(item)}
               savedCount={savedItemIds.length + savedBoardPostIds.length}
@@ -2221,6 +2555,7 @@ export default function App() {
           onBlockAuthor={handleAdminToggleBlockAuthor}
           onDeleteItem={handleAdminDeleteItem}
           onArchiveItem={handleAdminArchiveItem}
+          onExtendOddam={handleExtendOddam14Days}
           onReportItem={handleReportItem}
         />
 
@@ -2260,9 +2595,8 @@ export default function App() {
           visible={isChatModalVisible}
           onClose={() => setIsChatModalVisible(false)}
           item={chatItem}
+          conversationId={chatConversationId}
           currentUser={adminSettings.accountsEnabled ? currentUser : null}
-          accountsEnabled={adminSettings.accountsEnabled}
-          onOpenLogin={() => setIsLoginModalVisible(true)}
         />
 
         {/* Panel Administratora */}
@@ -2776,5 +3110,101 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 4,
     elevation: 4,
+  },
+  notifBadgeDot: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: '#EF4444',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  radarStatusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#ECFDF5',
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  radarStatusTitle: {
+    fontFamily: APP_FONT,
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#065F46',
+  },
+  radarStatusSub: {
+    fontFamily: APP_FONT,
+    fontSize: 11,
+    color: '#047857',
+    marginTop: 2,
+  },
+  radarConfigBtn: {
+    backgroundColor: '#059669',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  radarConfigBtnText: {
+    fontFamily: APP_FONT,
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  notifCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 4,
+  },
+  notifCardTitle: {
+    fontFamily: APP_FONT,
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  notifCardBody: {
+    fontFamily: APP_FONT,
+    fontSize: 12,
+    color: '#475569',
+    lineHeight: 17,
+  },
+  notifActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  extend14Btn: {
+    backgroundColor: '#059669',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  extend14BtnText: {
+    fontFamily: APP_FONT,
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  notifLinkBtn: {
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  notifLinkBtnText: {
+    fontFamily: APP_FONT,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
   },
 });

@@ -36,6 +36,7 @@ interface ItemDetailModalProps {
   onBlockAuthor?: (authorName: string) => void;
   onDeleteItem?: (itemId: string) => void | Promise<void>;
   onArchiveItem?: (itemId: string) => void | Promise<void>;
+  onExtendOddam?: (itemId: string) => void | Promise<void>;
 }
 
 export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
@@ -54,6 +55,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onBlockAuthor,
   onDeleteItem,
   onArchiveItem,
+  onExtendOddam,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isVoting, setIsVoting] = useState(false);
@@ -517,21 +519,20 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
               onPress={onOpenChat}
               activeOpacity={0.85}
               accessibilityRole="button"
-              accessibilityLabel="Napisz wiadomość na temat tej wystawki"
+              accessibilityLabel="Otwórz prywatne rozmowy o ogłoszeniu"
+              disabled={!accountsEnabled || !item.userId}
             >
               <View style={styles.chatActionIconBox}>
                 <MaterialCommunityIcons name="chat-processing" size={20} color="#FFFFFF" />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.chatActionTitle}>
-                  {item.type === 'wystawka' ? 'Zapytaj o wystawkę / Napisz' : 'Napisz wiadomość do oddającego'}
+                  {item.userId && item.userId === currentUser?.id ? 'Rozmowy o ogłoszeniu' : 'Napisz prywatnie do autora'}
                 </Text>
                 <Text style={styles.chatActionSub}>
-                  {!accountsEnabled
-                    ? 'Zadaj pytanie o przedmiot na czacie'
-                    : currentUser
-                    ? `Czat aktywny jako: ${currentUser.name}`
-                    : 'Wymaga konta (Apple, Google, Facebook)'}
+                  {!accountsEnabled || !item.userId
+                    ? 'Prywatne rozmowy są dostępne przy ogłoszeniach dodanych z konta'
+                    : currentUser ? 'Wiadomości widzą uczestnicy rozmowy' : 'Zaloguj się, aby napisać wiadomość'}
                 </Text>
               </View>
               <MaterialCommunityIcons name="chevron-right" size={20} color="#059669" />
@@ -551,6 +552,17 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   Możesz oznaczyć ten przedmiot jako oddany lub bezpowrotnie usunąć ogłoszenie.
                 </Text>
                 <View style={styles.ownerActionRow}>
+                  {item.type === 'oddam' && item.status !== 'taken' && onExtendOddam && (
+                    <TouchableOpacity
+                      style={styles.ownerArchiveBtn}
+                      onPress={() => void onExtendOddam(item.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Przedłuż ogłoszenie o 14 dni"
+                    >
+                      <MaterialCommunityIcons name="clock-plus-outline" size={16} color="#047857" />
+                      <Text style={styles.ownerArchiveBtnText}>Przedłuż o 14 dni</Text>
+                    </TouchableOpacity>
+                  )}
                   {item.status === 'active' && onArchiveItem && (
                     <TouchableOpacity
                       style={styles.ownerArchiveBtn}
