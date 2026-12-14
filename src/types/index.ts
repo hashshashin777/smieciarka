@@ -188,16 +188,26 @@ export interface AdminGlobalMetrics {
   registeredAccountsCount?: number;
 }
 
-export interface ItemMessage {
+export interface ItemConversation {
   id: string;
   itemId: string;
   itemTitle: string;
+  ownerId: string;
+  ownerName: string;
+  requesterId: string;
+  requesterName: string;
+  createdAt: string;
+}
+
+export interface ItemMessage {
+  id: string;
+  itemId: string;
+  conversationId: string;
   senderId: string;
   senderName: string;
   senderProvider: AuthProvider;
   text: string;
   createdAt: string;
-  isMyMessage?: boolean;
 }
 
 export type SyncAction =

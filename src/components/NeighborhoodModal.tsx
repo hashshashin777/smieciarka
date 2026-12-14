@@ -12,7 +12,8 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Slider from '@react-native-community/slider';
-import { APP_FONT } from '../constants/categories';
+import { APP_FONT, CATEGORIES } from '../constants/categories';
+import { ItemCategory } from '../types';
 import { useWebModalEscape } from '../hooks/useWebModalEscape';
 import {
   NeighborhoodSettings,
@@ -20,10 +21,16 @@ import {
   MAX_NEIGHBORHOOD_RADIUS_KM,
   NEIGHBORHOOD_SCOPE_OPTIONS,
   clampNeighborhoodRadius,
+  clampAlertRadiusKm,
+  formatRadiusLabel,
   getNeighborhoodScope,
   getNeighborhoodDisplayValue,
   getNeighborhoodLabel,
 } from '../services/storageCache';
+import {
+  getPushPermissionStatus,
+  registerForPushNotificationsAsync,
+} from '../services/notifications';
 
 interface NeighborhoodModalProps {
   visible: boolean;
@@ -41,6 +48,14 @@ const RADIUS_OPTIONS = [
   { value: 50, label: '50 km', sub: 'Maks. km' },
 ];
 
+const RADAR_ALERT_RADIUS_OPTIONS = [
+  { value: 0.5, label: '500 m' },
+  { value: 1, label: '1 km' },
+  { value: 2, label: '2 km' },
+  { value: 5, label: '5 km' },
+  { value: 15, label: '15 km' },
+];
+
 export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
   visible,
   onClose,
@@ -52,6 +67,17 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
   const [radius, setRadius] = React.useState(clampNeighborhoodRadius(settings.radiusKm));
   const [scope, setScope] = React.useState<NeighborhoodScope>(getNeighborhoodScope(settings));
   const [alerts, setAlerts] = React.useState(settings.alertsEnabled);
+  const [alertRadiusKm, setAlertRadiusKm] = React.useState(
+    clampAlertRadiusKm(settings.alertRadiusKm ?? settings.radiusKm)
+  );
+  const [alertCategories, setAlertCategories] = React.useState<ItemCategory[]>(
+    settings.alertCategories ?? []
+  );
+  const [chatAlerts, setChatAlerts] = React.useState(settings.chatAlertsEnabled !== false);
+  const [expiryAlerts, setExpiryAlerts] = React.useState(settings.expiryAlertsEnabled !== false);
+  const [pushStatus, setPushStatus] = React.useState<'granted' | 'denied' | 'undetermined'>(
+    'undetermined'
+  );
 
   useWebModalEscape(visible, onClose);
 
@@ -59,13 +85,45 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
     setRadius(clampNeighborhoodRadius(settings.radiusKm));
     setScope(getNeighborhoodScope(settings));
     setAlerts(settings.alertsEnabled);
+    setAlertRadiusKm(clampAlertRadiusKm(settings.alertRadiusKm ?? settings.radiusKm));
+    setAlertCategories(settings.alertCategories ?? []);
+    setChatAlerts(settings.chatAlertsEnabled !== false);
+    setExpiryAlerts(settings.expiryAlertsEnabled !== false);
+    getPushPermissionStatus().then(setPushStatus).catch(() => {});
   }, [settings]);
 
-  const handleSave = () => {
+  const toggleAlertCategory = (categoryId: ItemCategory) => {
+    setAlertCategories((prev) =>
+      prev.includes(categoryId) ? prev.filter((id) => id !== categoryId) : [...prev, categoryId]
+    );
+  };
+
+  const handleEnablePush = async () => {
+    await registerForPushNotificationsAsync();
+    const status = await getPushPermissionStatus();
+    setPushStatus(status);
+    if (status === 'granted') {
+      Alert.alert('Powiadomienia aktywne! 🔔', 'Radar Skarbów może teraz wysyłać alerty na Twoje urządzenie.');
+    } else {
+      Alert.alert(
+        'Brak zgody na powiadomienia',
+        'Włącz powiadomienia dla Wystawki w ustawieniach systemowych telefonu lub przeglądarki.'
+      );
+    }
+  };
+
+  const handleSave = async () => {
+    if (alerts || chatAlerts || expiryAlerts) {
+      await registerForPushNotificationsAsync();
+    }
     const nextSettings: NeighborhoodSettings = {
       radiusKm: radius,
       scope,
       alertsEnabled: alerts,
+      alertRadiusKm,
+      alertCategories,
+      chatAlertsEnabled: chatAlerts,
+      expiryAlertsEnabled: expiryAlerts,
       label: getNeighborhoodLabel({
         radiusKm: radius,
         scope,
@@ -74,13 +132,16 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
       }),
     };
     const displayValue = getNeighborhoodDisplayValue(nextSettings);
+    const radarRadiusLabel = formatRadiusLabel(alertRadiusKm);
     onSaveSettings(nextSettings);
     onClose();
     Alert.alert(
-      'Mój Rewir zaktualizowany! 📍',
+      'Mój Rewir i Radar Skarbów zapisane! 📡',
       alerts
-        ? `Ustawiono zasięg: ${displayValue}. Otrzymasz alert, gdy ktoś doda nową wystawkę w wybranym rewirze!`
-        : `Ustawiono zasięg: ${displayValue}. Powiadomienia wyłączone.`
+        ? `Zasięg mapy: ${displayValue}. Radar Skarbów: alerty w promieniu ${radarRadiusLabel}${
+            alertCategories.length > 0 ? ` (${alertCategories.length} kat.)` : ' (wszystkie kat.)'
+          }.`
+        : `Ustawiono zasięg: ${displayValue}. Alerty Radaru Skarbów wyłączone.`
     );
   };
 
@@ -200,20 +261,132 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
               })}
             </View>
 
-            {/* Przełącznik powiadomień */}
-            <View style={styles.toggleRow}>
-              <View style={{ flex: 1, marginRight: 12 }}>
-                <Text style={styles.toggleTitle}>Alerty o nowych wystawkach</Text>
-                <Text style={styles.toggleSub}>
-                  Powiadom mnie natychmiast, gdy sąsiad wystawi meble lub sprzęt w moim rewirze
-                </Text>
+            {/* Sekcja Radar Skarbów (Powiadomienia Push) */}
+            <View style={styles.radarSection}>
+              <View style={styles.radarHeaderRow}>
+                <View style={styles.radarTitleRow}>
+                  <MaterialCommunityIcons name="radar" size={20} color="#059669" />
+                  <Text style={styles.radarTitle}>Radar Skarbów (Alerty Push)</Text>
+                </View>
+                {pushStatus !== 'granted' ? (
+                  <TouchableOpacity style={styles.enablePushBtn} onPress={handleEnablePush}>
+                    <Text style={styles.enablePushBtnText}>Włącz Push</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.pushActiveBadge}>
+                    <MaterialCommunityIcons name="check-circle" size={14} color="#059669" />
+                    <Text style={styles.pushActiveText}>Aktywne</Text>
+                  </View>
+                )}
               </View>
-              <Switch
-                value={alerts}
-                onValueChange={setAlerts}
-                trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                thumbColor={alerts ? '#10B981' : '#F1F5F9'}
-              />
+
+              <View style={styles.toggleRow}>
+                <View style={{ flex: 1, marginRight: 12 }}>
+                  <Text style={styles.toggleTitle}>Alerty o nowych wystawkach</Text>
+                  <Text style={styles.toggleSub}>
+                    Natychmiastowy alert, gdy pojawi się skarb w wybranym promieniu Radaru
+                  </Text>
+                </View>
+                <Switch
+                  value={alerts}
+                  onValueChange={setAlerts}
+                  trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
+                  thumbColor={alerts ? '#10B981' : '#F1F5F9'}
+                />
+              </View>
+
+              {alerts && (
+                <>
+                  <Text style={styles.subLabel}>Promień Radaru Skarbów:</Text>
+                  <View style={styles.chipRow}>
+                    {RADAR_ALERT_RADIUS_OPTIONS.map((opt) => {
+                      const active = alertRadiusKm === opt.value;
+                      return (
+                        <TouchableOpacity
+                          key={opt.value}
+                          style={[styles.chip, active && styles.chipActive]}
+                          onPress={() => setAlertRadiusKm(opt.value)}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <Text style={styles.subLabel}>
+                    Ulubione kategorie ({alertCategories.length === 0 ? 'Wszystkie' : `${alertCategories.length} wybr.`})
+                  </Text>
+                  <View style={styles.chipRow}>
+                    <TouchableOpacity
+                      style={[styles.chip, alertCategories.length === 0 && styles.chipActive]}
+                      onPress={() => setAlertCategories([])}
+                      activeOpacity={0.8}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          alertCategories.length === 0 && styles.chipTextActive,
+                        ]}
+                      >
+                        Wszystkie
+                      </Text>
+                    </TouchableOpacity>
+                    {CATEGORIES.map((cat) => {
+                      const active = alertCategories.includes(cat.id);
+                      return (
+                        <TouchableOpacity
+                          key={cat.id}
+                          style={[styles.chip, active && styles.chipActive]}
+                          onPress={() => toggleAlertCategory(cat.id)}
+                          activeOpacity={0.8}
+                        >
+                          <MaterialCommunityIcons
+                            name={cat.icon as keyof typeof MaterialCommunityIcons.glyphMap}
+                            size={14}
+                            color={active ? '#047857' : '#64748B'}
+                          />
+                          <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                            {cat.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </>
+              )}
+
+              <View style={styles.toggleRow}>
+                <View style={{ flex: 1, marginRight: 12 }}>
+                  <Text style={styles.toggleTitle}>Nowe wiadomości na czacie</Text>
+                  <Text style={styles.toggleSub}>
+                    Powiadomienia o odpowiedziach sąsiadów w Twoich rozmowach
+                  </Text>
+                </View>
+                <Switch
+                  value={chatAlerts}
+                  onValueChange={setChatAlerts}
+                  trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
+                  thumbColor={chatAlerts ? '#10B981' : '#F1F5F9'}
+                />
+              </View>
+
+              <View style={styles.toggleRow}>
+                <View style={{ flex: 1, marginRight: 12 }}>
+                  <Text style={styles.toggleTitle}>Przypomnienia o wygasających „Oddam”</Text>
+                  <Text style={styles.toggleSub}>
+                    Alert 24h przed końcem ważności z opcją przedłużenia o 14 dni jednym kliknięciem
+                  </Text>
+                </View>
+                <Switch
+                  value={expiryAlerts}
+                  onValueChange={setExpiryAlerts}
+                  trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
+                  thumbColor={expiryAlerts ? '#10B981' : '#F1F5F9'}
+                />
+              </View>
             </View>
 
             {/* Info o znalezionych przedmiotach */}
@@ -460,5 +633,95 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  radarSection: {
+    backgroundColor: '#F0FDF4',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+  },
+  radarHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  radarTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  radarTitle: {
+    fontFamily: APP_FONT,
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#064E3B',
+  },
+  enablePushBtn: {
+    backgroundColor: '#059669',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  enablePushBtnText: {
+    fontFamily: APP_FONT,
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  pushActiveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#D1FAE5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  pushActiveText: {
+    fontFamily: APP_FONT,
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#047857',
+  },
+  subLabel: {
+    fontFamily: APP_FONT,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#065F46',
+    marginBottom: 8,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  chipActive: {
+    backgroundColor: '#D1FAE5',
+    borderColor: '#10B981',
+  },
+  chipText: {
+    fontFamily: APP_FONT,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  chipTextActive: {
+    color: '#047857',
+    fontWeight: '800',
   },
 });

@@ -24,11 +24,6 @@
     },
     "android": {
       "package": "fun.wystawka.app",
-      "config": {
-        "googleMaps": {
-          "apiKey": "AIzaSyDXZyL8CHkddvAkJRT3VF4SnQJzYpN22LM"
-        }
-      },
       "adaptiveIcon": {
         "backgroundColor": "#10B981",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -69,6 +64,13 @@
       "expo-secure-store",
       "expo-localization",
       "expo-status-bar",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#10B981"
+        }
+      ],
       [
         "expo-location",
         {

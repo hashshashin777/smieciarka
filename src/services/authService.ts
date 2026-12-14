@@ -4,7 +4,7 @@ import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { makeRedirectUri } from 'expo-auth-session';
-import { AuthProvider, ItemMessage, UserProfile } from '../types';
+import { AuthProvider, UserProfile } from '../types';
 import { STRINGS_PL } from '../i18n/pl';
 import { ChatRepository } from './chatRepository';
 import { StorageCache } from './storageCache';
@@ -417,6 +417,7 @@ export const AuthService = {
       await AsyncStorage.removeItem(KEYS.USER_PROFILE);
       if (Platform.OS !== 'web') await SecureStore.deleteItemAsync(KEYS.USER_PROFILE);
       await AsyncStorage.removeItem(KEYS.GUEST_MODE);
+      await ChatRepository.clearAllLocalChats();
     } catch {
       // Ignore cleanup errors
     }
@@ -425,7 +426,6 @@ export const AuthService = {
   async deleteAccountAndLocalData(): Promise<{ ok: boolean; error?: string }> {
     try {
       await AuthService.signOut();
-      await ChatRepository.clearAllLocalChats();
       await StorageCache.clearAllUserData();
       return { ok: true };
     } catch (err) {
@@ -439,34 +439,5 @@ export const AuthService = {
     }
   },
 
-  async getItemMessages(itemId: string): Promise<ItemMessage[]> {
-    const res = await ChatRepository.fetchMessages(itemId);
-    return res.ok ? res.data : [];
-  },
-
-  async sendItemMessage(
-    itemId: string,
-    itemTitle: string,
-    text: string,
-    sender: UserProfile
-  ): Promise<ItemMessage> {
-    const res = await ChatRepository.sendMessage(itemId, itemTitle, text, {
-      id: sender.id,
-      name: sender.name,
-      provider: sender.provider,
-    });
-    if (res.ok) return res.data;
-    return {
-      id: `msg_err_${Date.now()}`,
-      itemId,
-      itemTitle,
-      senderId: sender.id,
-      senderName: sender.name,
-      senderProvider: sender.provider,
-      text: text.trim(),
-      createdAt: new Date().toISOString(),
-      isMyMessage: true,
-    };
-  },
 };
 
