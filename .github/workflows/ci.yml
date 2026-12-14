@@ -46,11 +46,29 @@ jobs:
       - name: Jest
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm test -- --ci --runInBand
-      - name: Expo Doctor
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: |
-          npx --yes expo-doctor@1.21.9 --version
-          npx --yes expo-doctor@1.21.9
       - name: Web build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npx expo export --platform web
+
+  expo-sdk:
+    name: Expo SDK diagnostics
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        id: install
+        run: npm ci
+      - name: Expo Doctor
+        run: npx --yes expo-doctor@1.21.9
