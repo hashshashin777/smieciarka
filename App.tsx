@@ -1,5 +1,6 @@
 import { useFonts } from 'expo-font';
 import { Montserrat_400Regular } from '@expo-google-fonts/montserrat';
+import { EmailConfirmationNotice } from './src/components/EmailConfirmationNotice';
 import { PasswordRecoveryModal } from './src/components/PasswordRecoveryModal';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -1818,6 +1819,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
+      <EmailConfirmationNotice />
       <PasswordRecoveryModal />
       {[{ title: 'Twoje Konto', visible: accountVisible, close: () => setAccountVisible(false) },
         { title: 'Powiadomienia', visible: notificationsVisible, close: () => setNotificationsVisible(false) }].map(({ title, visible, close }) => (

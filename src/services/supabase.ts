@@ -13,6 +13,7 @@ import {
   PostItem,
 } from '../types';
 import { AppResult, fail, ok } from '../types/result';
+import { readEmailConfirmationCallback } from './emailConfirmationCallback';
 import { STRINGS_PL } from '../i18n/pl';
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
@@ -91,6 +92,11 @@ const ChunkedSecureStoreAdapter = {
 
 const authStorage = Platform.OS === 'web' ? AsyncStorage : ChunkedSecureStoreAdapter;
 
+// Capture the original callback before Supabase consumes its URL fragment.
+let emailCallback = Platform.OS === 'web' && typeof window !== 'undefined'
+  ? readEmailConfirmationCallback(new URL(window.location.href))
+  : null;
+
 export const supabase = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
@@ -101,6 +107,31 @@ export const supabase = isSupabaseConfigured
       },
     })
   : null;
+
+let emailConfirmationResult: Promise<boolean> | null = null;
+
+export function verifyIncomingEmailConfirmation(): Promise<boolean> | null {
+  if (emailConfirmationResult) return emailConfirmationResult;
+  if (!emailCallback) return null;
+  const { accessToken } = emailCallback;
+  emailCallback = null;
+  emailConfirmationResult = (async () => {
+    try {
+      if (!supabase || !accessToken) return false;
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session) return false;
+      const { data: { user }, error } = await supabase.auth.getUser(accessToken);
+      return !error && Boolean(user?.email_confirmed_at && user.id === session.user.id);
+    } catch {
+      return false;
+    } finally {
+      if (window.location.pathname === '/auth/callback') {
+        window.history.replaceState(window.history.state, '', '/');
+      }
+    }
+  })();
+  return emailConfirmationResult;
+}
 
 export interface CloudItemRow {
   id: string;
