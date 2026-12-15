@@ -1,4 +1,4 @@
-name: Compare npm dependency advisories
+name: Validate targeted npm security update
 
 on:
   push:
@@ -8,20 +8,15 @@ permissions:
   contents: read
 
 jobs:
-  audit:
-    name: Audit ${{ matrix.label }}
-    runs-on: ubuntu-latest
+  verify:
+    name: Verify the npm security update on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: master
-            ref: 3e41674de9f6a21f02c0cd17ed167e876fcdc4a8
-          - label: pr-5
-            ref: d6ce3d2ccf4853cc5d65fd78393eb7f8067ca92f
+        runner: [ubuntu-latest, windows-latest]
     env:
-      AUDIT_LABEL: ${{ matrix.label }}
       CI: 'true'
       EXPO_NO_TELEMETRY: '1'
       EXPO_PUBLIC_SUPABASE_URL: ''
@@ -29,106 +24,73 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ matrix.ref }}
+          ref: d6ce3d2ccf4853cc5d65fd78393eb7f8067ca92f
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
-      - name: Audit the full lockfile and dependencies without devDependencies
+      - name: Update cross-spawn and ws in the lockfile
         shell: bash
         run: |
-          cd "$GITHUB_WORKSPACE"
-          git rev-parse HEAD
           npm --version
-          for scope in all non-dev; do
-            options=()
-            if [[ "$scope" == non-dev ]]; then
-              options+=(--omit=dev)
-            fi
-            status=0
-            npm audit --json --package-lock-only "${options[@]}" > "$RUNNER_TEMP/audit-$scope.json" || status=$?
-            test "$status" -le 1
-          done
+          npm update cross-spawn ws --package-lock-only --ignore-scripts --no-audit --no-fund
+          git diff --exit-code -- package.json
           node <<'NODE'
           const fs = require('node:fs');
-          const path = require('node:path');
-          const dir = process.env.RUNNER_TEMP;
-          const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
-          const severity = new Set(['high', 'critical']);
-          const targets = new Set();
-          for (const scope of ['all', 'non-dev']) {
-            const report = JSON.parse(fs.readFileSync(path.join(dir, 'audit-' + scope + '.json'), 'utf8'));
-            if (report.error || !report.metadata?.vulnerabilities || !report.vulnerabilities) throw Error(JSON.stringify(report.error || 'Invalid audit result'));
-            const results = Object.values(report.vulnerabilities).filter(item => severity.has(item.severity));
-            for (const item of results) {
-              targets.add(item.name);
-              for (const cause of item.via) {
-                if (typeof cause === 'string') targets.add(cause);
-                else targets.add(cause.name);
-              }
-            }
-            const packages = results.map(item => ({
-              ...item,
-              versions: item.nodes.map(node => ({ node, version: lock.packages[node]?.version, devOnly: lock.packages[node]?.dev === true })),
-            }));
-            console.log('WYSTAWKA_AUDIT ' + JSON.stringify({ label: process.env.AUDIT_LABEL, scope, counts: report.metadata.vulnerabilities, packages }));
+          const { execFileSync } = require('node:child_process');
+          const baseline = JSON.parse(execFileSync('git', ['show', 'HEAD:package-lock.json'], { encoding: 'utf8' }));
+          const updated = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+          const paths = [...new Set([...Object.keys(baseline.packages), ...Object.keys(updated.packages)])];
+          const changed = Object.create(null);
+          for (const path of paths) {
+            const before = baseline.packages[path];
+            const after = updated.packages[path];
+            if (JSON.stringify(before) === JSON.stringify(after)) continue;
+            changed[path] = { before: before || null, after: after || null };
           }
-          fs.writeFileSync(path.join(dir, 'audit-targets.json'), JSON.stringify([...targets].filter(Boolean).sort()));
+          const target = /(?:^|\/)node_modules\/(?:cross-spawn|ws)$/;
+          console.log('WYSTAWKA_LOCK_COMPARISON ' + JSON.stringify({
+            oldBlob: execFileSync('git', ['rev-parse', 'HEAD:package-lock.json'], { encoding: 'utf8' }).trim(),
+            newBlob: execFileSync('git', ['hash-object', '--path=package-lock.json', 'package-lock.json'], { encoding: 'utf8' }).trim(),
+            os: process.platform,
+            changed,
+            changedPaths: Object.keys(changed),
+            targetedOnly: Object.keys(changed).every(path => target.test(path)),
+          }));
+          if (!Object.keys(changed).length || Object.keys(changed).some(path => !target.test(path))) {
+            throw Error('Expected only cross-spawn and ws lock entries to change');
+          }
           NODE
-      - name: Install for call-site and bundle inspection
-        run: npm ci --no-audit
-      - name: Trace the affected package paths
+      - name: Verify the full dependency audit
+        shell: bash
         run: |
+          status=0
+          npm audit --json --package-lock-only > "$RUNNER_TEMP/wystawka-npm-audit.json" || status=$?
+          test "$status" -le 1
           node <<'NODE'
           const fs = require('node:fs');
           const path = require('node:path');
-          const { spawnSync } = require('node:child_process');
-          const targets = JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP, 'audit-targets.json'), 'utf8'));
-          for (const target of targets) {
-            const result = spawnSync('npm', ['explain', '--json', target], { encoding: 'utf8' });
-            if (result.status !== 0) {
-              console.log('WYSTAWKA_PACKAGE_PATH ' + JSON.stringify({ target, error: result.stderr.trim().slice(0, 400) }));
-              continue;
-            }
-            const tree = JSON.parse(result.stdout);
-            function roots(module, seen = new Set()) {
-              if (module.location === '' || !module.dependents?.length) return [module.name];
-              if (seen.has(module.location)) return [module.name];
-              const next = new Set([...seen, module.location]);
-              return module.dependents.flatMap(({ from }) => roots(from, next).map(route => route + ' > ' + module.name));
-            }
-            const routes = [...new Set(tree.flatMap(node => roots(node)))].sort();
-            console.log('WYSTAWKA_PACKAGE_PATH ' + JSON.stringify({ target, total: routes.length, routes: routes.slice(0, 12) }));
-          }
+          const report = JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP, 'wystawka-npm-audit.json'), 'utf8'));
+          const counts = report.metadata?.vulnerabilities;
+          if (!counts || report.error) throw Error(JSON.stringify(report.error || 'Invalid audit result'));
+          console.log('WYSTAWKA_SECURITY_COUNTS ' + JSON.stringify(counts));
+          if (counts.critical !== 0 || counts.high !== 0) throw Error('High or critical advisories remain');
           NODE
+      - name: Install from the updated lockfile
+        run: npm ci --no-audit
       - name: Lint
         run: npm run lint
       - name: TypeScript
         run: npm run typecheck
-      - name: Export release bundles with source maps
-        run: npx --no-install expo export --platform all --source-maps --output-dir "$RUNNER_TEMP/audited-export"
-      - name: Locate audited packages in release JavaScript
-        run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          const path = require('node:path');
-          const dir = path.join(process.env.RUNNER_TEMP, 'audited-export');
-          const targets = JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP, 'audit-targets.json'), 'utf8'));
-          function list(dir) {
-            return fs.readdirSync(dir, { withFileTypes: true }).flatMap(item => {
-              const file = path.join(dir, item.name);
-              return item.isDirectory() ? list(file) : [file];
-            });
-          }
-          function sources(map) {
-            return [...(map.sources || []), ...(map.sections || []).flatMap(section => sources(section.map || {}))];
-          }
-          const maps = list(dir).filter(file => file.endsWith('.map')).map(file => {
-            const paths = sources(JSON.parse(fs.readFileSync(file, 'utf8'))).filter(Boolean).map(source => source.replace(/\\/g, '/'));
-            const hits = Object.fromEntries(targets.map(name => [name, paths.filter(source => source.includes('/node_modules/' + name + '/') || source.startsWith('node_modules/' + name + '/')).length]));
-            return { file: path.relative(dir, file), sourceCount: paths.length, reactSources: paths.filter(source => source.includes('/node_modules/react/') || source.startsWith('node_modules/react/')).length, hits };
-          });
-          if (!maps.some(map => map.reactSources > 0)) throw Error('No usable release source maps');
-          console.log('WYSTAWKA_BUNDLE ' + JSON.stringify({ label: process.env.AUDIT_LABEL, maps }));
-          NODE
+      - name: Test
+        run: npm test -- --ci --runInBand
+      - name: Export web, Android and iOS JavaScript bundles
+        if: runner.os == 'Linux'
+        run: npx --no-install expo export --platform all
+      - name: Export web from Windows
+        if: runner.os == 'Windows'
+        run: npx --no-install expo export --platform web
+      - name: Generate the Android project from Windows
+        if: runner.os == 'Windows'
+        run: npx --no-install expo prebuild --platform android --no-install
