@@ -34,6 +34,11 @@ jobs:
         run: |
           npx expo install expo@~58.1.3 --npm
           npx expo install --fix --npm
+      - name: Install splash-screen for the static Expo config
+        shell: bash
+        run: |
+          mv app.config.ts "$RUNNER_TEMP/expo-app.config.ts"
+          trap 'mv "$RUNNER_TEMP/expo-app.config.ts" app.config.ts' EXIT
           npx expo install expo-splash-screen --npm
       - name: Export the two public package manifests
         run: |
