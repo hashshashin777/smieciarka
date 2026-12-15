@@ -7,11 +7,6 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/welcome_splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#021E19"
-    },
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
@@ -64,6 +59,15 @@
       "expo-secure-store",
       "expo-localization",
       "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#021E19"
+        }
+      ],
       [
         "expo-notifications",
         {
