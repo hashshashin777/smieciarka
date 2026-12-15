@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -61,7 +61,7 @@ const socialProviders = (['facebook', 'apple'] as const).filter((provider) =>
     : process.env.EXPO_PUBLIC_APPLE_AUTH_ENABLED === 'true'
 );
 
-type AuthTab = 'register' | 'login';
+type AuthTab = 'register' | 'login' | 'recovery';
 
 const WEB_PANEL_MAX_WIDTH = 440;
 const WEB_PANEL_INSET = 12;
@@ -101,7 +101,24 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [emailFeedback, setEmailFeedback] = useState<{ message: string; success?: boolean } | null>(null);
 
-  useWebModalEscape(visible, onClose);
+  const recoveryRequest = useRef(0);
+  const recovering = activeTab === 'recovery';
+  const resetLinkSent = recovering && emailFeedback?.success === true;
+
+  const switchTab = (tab: AuthTab) => {
+    setEmailFeedback(null);
+    setActiveTab(tab);
+  };
+
+  const closePanel = (close: () => void) => {
+    if (recovering) {
+      recoveryRequest.current += 1;
+      switchTab('login');
+    }
+    close();
+  };
+
+  useWebModalEscape(visible, () => closePanel(onClose));
 
   // Reset pól przy zamykaniu/przełączaniu
   const resetForm = () => {
@@ -139,11 +156,27 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   };
 
   const handleEmailSubmit = async () => {
-    if (isLoading) return;
+    if (isLoading || resetLinkSent) return;
+    const request = recovering ? ++recoveryRequest.current : null;
     setEmailFeedback(null);
     setIsLoading(true);
 
     try {
+      if (recovering) {
+        const address = email.trim();
+        if (!address) {
+          setEmailFeedback({ message: 'Podaj adres e-mail powiązany z kontem.' });
+          return;
+        }
+
+        const result = await AuthService.resetPassword(address);
+        if (request !== recoveryRequest.current) return;
+        setEmailFeedback(result.ok
+          ? { success: true, message: 'Jeśli konto z tym adresem istnieje, otrzymasz link do ustawienia nowego hasła. Sprawdź pocztę i folder spam.' }
+          : { message: result.error || 'Nie udało się wysłać linku. Spróbuj ponownie.' });
+        return;
+      }
+
       const registering = activeTab === 'register';
       if (registering && password !== confirmPassword) {
         setEmailFeedback({ message: 'Wpisane hasła nie są identyczne.' });
@@ -178,28 +211,11 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
       }
       onClose();
     } catch {
-      setEmailFeedback({ message: 'Nie udało się połączyć z usługą kont. Spróbuj ponownie.' });
+      if (request === null || request === recoveryRequest.current) {
+        setEmailFeedback({ message: 'Nie udało się połączyć z usługą kont. Spróbuj ponownie.' });
+      }
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleForgotPassword = async () => {
-    const clean = email.trim();
-    if (!clean) {
-      Alert.alert('Reset hasła 🔑', 'Wpisz najpierw swój adres e-mail w polu powyżej.');
-      return;
-    }
-    setIsLoading(true);
-    const res = await AuthService.resetPassword(clean);
-    setIsLoading(false);
-    if (res.ok) {
-      Alert.alert(
-        'Sprawdź skrzynkę 📬',
-        `Jeśli konto dla ${clean} istnieje, wysłaliśmy instrukcję zresetowania hasła.`
-      );
-    } else {
-      Alert.alert('Reset hasła', res.error || 'Nie udało się wysłać wiadomości resetującej.');
     }
   };
 
@@ -209,12 +225,12 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
       animationType={isWeb ? 'fade' : 'slide'}
       transparent={isWeb}
       accessibilityLabel={isWeb ? 'Logowanie i rejestracja' : undefined}
-      onRequestClose={onContinueAsGuest}
+      onRequestClose={() => recovering && !isLoading ? switchTab('login') : closePanel(onContinueAsGuest)}
     >
       {isWeb && (
         <Pressable
           style={[StyleSheet.absoluteFill, styles.webBackdrop]}
-          onPress={onClose}
+          onPress={() => closePanel(onClose)}
           accessible={false}
           focusable={false}
         />
@@ -235,7 +251,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
           )}
           <TouchableOpacity
             style={styles.closeBtn}
-            onPress={onContinueAsGuest}
+            onPress={() => closePanel(onContinueAsGuest)}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             activeOpacity={0.7}
             accessibilityLabel="Zamknij i kontynuuj jako gość"
@@ -319,41 +335,48 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
 
             {/* Formularz E-mail: Zakładki Rejestracja / Logowanie */}
             <View style={isWeb ? styles.webEmailCard : styles.emailCard}>
-              <View style={styles.tabsRow}>
-                <TouchableOpacity
-                  style={[styles.tabBtn, activeTab === 'register' && styles.tabBtnActive]}
-                  disabled={isLoading}
-                  onPress={() => { setEmailFeedback(null); setActiveTab('register'); }}
-                  activeOpacity={0.8}
-                >
-                  <MaterialCommunityIcons
-                    name="account-plus-outline"
-                    size={18}
-                    color={activeTab === 'register' ? tabAccent : iconColor}
-                    style={{ marginRight: 6 }}
-                  />
-                  <Text style={[styles.tabBtnText, activeTab === 'register' && styles.tabBtnTextActive]}>
-                    Rejestracja
-                  </Text>
-                </TouchableOpacity>
+              {recovering ? (
+                <View style={styles.recoveryIntro}>
+                  <Text accessibilityRole="header" style={styles.recoveryTitle}>Odzyskaj hasło</Text>
+                  <Text style={styles.recoveryHint}>Podaj adres e-mail użyty przy rejestracji. Wyślemy na niego link do ustawienia nowego hasła.</Text>
+                </View>
+              ) : (
+                <View style={styles.tabsRow}>
+                  <TouchableOpacity
+                    style={[styles.tabBtn, activeTab === 'register' && styles.tabBtnActive]}
+                    disabled={isLoading}
+                    onPress={() => switchTab('register')}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialCommunityIcons
+                      name="account-plus-outline"
+                      size={18}
+                      color={activeTab === 'register' ? tabAccent : iconColor}
+                      style={{ marginRight: 6 }}
+                    />
+                    <Text style={[styles.tabBtnText, activeTab === 'register' && styles.tabBtnTextActive]}>
+                      Rejestracja
+                    </Text>
+                  </TouchableOpacity>
 
-                <TouchableOpacity
-                  style={[styles.tabBtn, activeTab === 'login' && styles.tabBtnActive]}
-                  disabled={isLoading}
-                  onPress={() => { setEmailFeedback(null); setActiveTab('login'); }}
-                  activeOpacity={0.8}
-                >
-                  <MaterialCommunityIcons
-                    name="login-variant"
-                    size={18}
-                    color={activeTab === 'login' ? tabAccent : iconColor}
-                    style={{ marginRight: 6 }}
-                  />
-                  <Text style={[styles.tabBtnText, activeTab === 'login' && styles.tabBtnTextActive]}>
-                    Logowanie
-                  </Text>
-                </TouchableOpacity>
-              </View>
+                  <TouchableOpacity
+                    style={[styles.tabBtn, activeTab === 'login' && styles.tabBtnActive]}
+                    disabled={isLoading}
+                    onPress={() => switchTab('login')}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialCommunityIcons
+                      name="login-variant"
+                      size={18}
+                      color={activeTab === 'login' ? tabAccent : iconColor}
+                      style={{ marginRight: 6 }}
+                    />
+                    <Text style={[styles.tabBtnText, activeTab === 'login' && styles.tabBtnTextActive]}>
+                      Logowanie
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
 
               {/* Pola formularza */}
               <View style={styles.formContainer}>
@@ -383,43 +406,53 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                       style={styles.inputField}
                       placeholder="twoj.email@poczta.pl"
                       placeholderTextColor={placeholderColor}
+                      key={recovering ? 'recovery-email' : 'account-email'}
+                      accessibilityLabel="Adres e-mail"
                       value={email}
-                      onChangeText={setEmail}
+                      onChangeText={(address) => {
+                        setEmail(address);
+                        if (recovering) setEmailFeedback(null);
+                      }}
+                      autoFocus={recovering}
+                      editable={!recovering || !isLoading}
                       keyboardType="email-address"
                       autoCapitalize="none"
                       autoCorrect={false}
-                      returnKeyType="next"
+                      returnKeyType={recovering ? 'send' : 'next'}
+                      onSubmitEditing={recovering ? handleEmailSubmit : undefined}
                     />
                   </View>
                 </View>
 
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Hasło</Text>
-                  <View style={styles.inputBox}>
-                    <MaterialCommunityIcons name="lock-outline" size={20} color={iconColor} />
-                    <TextInput
-                      style={styles.inputField}
-                      placeholder={activeTab === 'register' ? 'Minimum 8 znaków' : 'Wpisz hasło'}
-                      placeholderTextColor={placeholderColor}
-                      value={password}
-                      onChangeText={setPassword}
-                      secureTextEntry={!showPassword}
-                      autoCapitalize="none"
-                      returnKeyType={activeTab === 'register' ? 'next' : 'done'}
-                      onSubmitEditing={activeTab === 'login' ? handleEmailSubmit : undefined}
-                    />
-                    <TouchableOpacity
-                      onPress={() => setShowPassword(!showPassword)}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                      <MaterialCommunityIcons
-                        name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                        size={20}
-                        color={iconColor}
+                {!recovering && (
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>Hasło</Text>
+                    <View style={styles.inputBox}>
+                      <MaterialCommunityIcons name="lock-outline" size={20} color={iconColor} />
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder={activeTab === 'register' ? 'Minimum 8 znaków' : 'Wpisz hasło'}
+                        placeholderTextColor={placeholderColor}
+                        value={password}
+                        onChangeText={setPassword}
+                        secureTextEntry={!showPassword}
+                        autoCapitalize="none"
+                        returnKeyType={activeTab === 'register' ? 'next' : 'done'}
+                        onSubmitEditing={activeTab === 'login' ? handleEmailSubmit : undefined}
                       />
-                    </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => setShowPassword(!showPassword)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <MaterialCommunityIcons
+                          name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                          size={20}
+                          color={iconColor}
+                        />
+                      </TouchableOpacity>
+                    </View>
                   </View>
-                </View>
+                )}
 
                 {activeTab === 'register' && (
                   <View style={styles.inputGroup}>
@@ -444,7 +477,9 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                 {activeTab === 'login' && (
                   <TouchableOpacity
                     style={styles.forgotBtn}
-                    onPress={handleForgotPassword}
+                    onPress={() => switchTab('recovery')}
+                    disabled={isLoading}
+                    accessibilityRole="button"
                     activeOpacity={0.7}
                   >
                     <Text style={styles.forgotBtnText}>Nie pamiętasz hasła?</Text>
@@ -459,9 +494,10 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
 
                 {/* Główny przycisk akcji E-mail z gradientem */}
                 <TouchableOpacity
-                  style={[styles.submitBtnWrapper, isLoading && styles.submitBtnDisabled]}
+                  style={[styles.submitBtnWrapper, (isLoading || resetLinkSent) && styles.submitBtnDisabled]}
                   onPress={handleEmailSubmit}
-                  disabled={isLoading}
+                  disabled={isLoading || resetLinkSent}
+                  accessibilityRole="button"
                   activeOpacity={0.85}
                 >
                   <LinearGradient
@@ -475,18 +511,28 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                     ) : (
                       <>
                         <MaterialCommunityIcons
-                          name={activeTab === 'register' ? 'account-plus' : 'login'}
+                          name={recovering ? 'email-outline' : activeTab === 'register' ? 'account-plus' : 'login'}
                           size={20}
                           color="#FFFFFF"
                           style={{ marginRight: 8 }}
                         />
                         <Text style={styles.submitBtnText}>
-                          {activeTab === 'register' ? 'Zarejestruj konto e-mail' : 'Zaloguj się e-mailem'}
+                          {recovering ? 'Wyślij link do resetu' : activeTab === 'register' ? 'Zarejestruj konto e-mail' : 'Zaloguj się e-mailem'}
                         </Text>
                       </>
                     )}
                   </LinearGradient>
                 </TouchableOpacity>
+                {recovering && (
+                  <TouchableOpacity
+                    onPress={() => switchTab('login')}
+                    disabled={isLoading}
+                    accessibilityRole="button"
+                    style={isWeb ? styles.webGuestBtn : styles.guestBtn}
+                  >
+                    <Text style={styles.forgotBtnText}>Wróć do logowania</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
 
@@ -502,7 +548,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
             {/* Przycisk Trybu Gość */}
             <TouchableOpacity
               style={isWeb ? styles.webGuestBtn : styles.guestBtn}
-              onPress={onContinueAsGuest}
+              onPress={() => closePanel(onContinueAsGuest)}
               activeOpacity={0.85}
               accessibilityRole="button"
               accessibilityLabel="Kontynuuj jako gość bez logowania"
@@ -816,6 +862,9 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 8,
   },
+  recoveryIntro: { gap: 6, marginBottom: 16 },
+  recoveryTitle: { fontFamily: APP_FONT, fontSize: 18, fontWeight: '800', color: isWeb ? webColors.text : '#FFFFFF' },
+  recoveryHint: { fontFamily: APP_FONT, fontSize: 13, lineHeight: 19, color: isWeb ? webColors.muted : '#CBD5E1' },
   tabsRow: {
     flexDirection: 'row',
     backgroundColor: isWeb ? '#F0F5F2' : 'rgba(0, 0, 0, 0.3)',
