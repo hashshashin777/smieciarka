@@ -29,11 +29,12 @@ import {
 } from '../services/storageCache';
 import { fetchAdminGlobalMetricsInCloud, isSupabaseConfigured } from '../services/supabase';
 import { BannerSlotId } from '../constants/banners';
+import { AccountModerationTab } from './AccountModerationTab';
 import { AdminModerationTab } from './AdminModerationTab';
 import { AdminBannerManager } from './AdminBannerManager';
 import { AdminAuditTab } from './AdminAuditTab';
 
-type AdminTab = 'stats' | 'moderation' | 'notices' | 'audit' | 'settings';
+type AdminTab = 'accounts' | 'stats' | 'moderation' | 'notices' | 'audit' | 'settings';
 
 interface AdminPanelModalProps {
   visible: boolean;
@@ -73,6 +74,7 @@ interface AdminPanelModalProps {
 const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }[] = [
   { id: 'stats', label: 'Statystyki', icon: 'chart-box-outline' },
   { id: 'moderation', label: 'Moderacja', icon: 'shield-check-outline' },
+  { id: 'accounts', label: 'Konta', icon: 'account-lock-outline' },
   { id: 'notices', label: 'Banery/Info', icon: 'bullhorn-outline' },
   { id: 'audit', label: 'Audyt', icon: 'history' },
   { id: 'settings', label: 'System', icon: 'cog-outline' },
@@ -112,6 +114,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onRestartTutorial,
   isItemActiveCheck,
 }) => {
+  const content = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollTop = React.useCallback(() => content.current?.scrollTo({ y: 0, animated: false }), []);
   const [activeTab, setActiveTab] = useState<AdminTab>('stats');
   const [bannerDraft, setBannerDraft] = useState(adminSettings.bannerText);
   const [noticeTitle, setNoticeTitle] = useState('');
@@ -382,7 +386,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             </View>
           ) : (
             <>
-              {/* Pasek zakładek: 5 zakładek w tym Audyt (ADM-04) */}
               <View style={styles.tabsBar}>
                 {ADMIN_TABS.map((tab) => {
                   const isActive = activeTab === tab.id;
@@ -390,7 +393,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     <TouchableOpacity
                       key={tab.id}
                       style={[styles.tabBtn, isActive && styles.tabBtnActive]}
-                      onPress={() => setActiveTab(tab.id)}
+                      onPress={() => { scrollTop(); setActiveTab(tab.id); }}
                       activeOpacity={0.8}
                     >
                       <MaterialCommunityIcons
@@ -418,6 +421,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
               {/* Zawartość aktywnej zakładki */}
               <ScrollView
+                ref={content}
                 style={styles.scrollArea}
                 contentContainerStyle={styles.scrollContent}
                 showsVerticalScrollIndicator={false}
@@ -630,6 +634,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 )}
 
                 {/* 2. MODERACJA (ADM-02, ADM-03, ADM-05, ADM-06) */}
+                {visible && activeTab === 'accounts' && <AccountModerationTab scrollTop={scrollTop} />}
                 {activeTab === 'moderation' && (
                   <AdminModerationTab
                     items={items}
@@ -1089,6 +1094,7 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
   },
   tabsBar: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
@@ -1098,7 +1104,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   tabBtn: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '30%',
+    minHeight: 42,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
