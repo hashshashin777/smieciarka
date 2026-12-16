@@ -401,10 +401,14 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             </ScrollView>
 
             {/* Description */}
-            <Text style={styles.label}>Krótki opis / Dokładna lokalizacja</Text>
+            <Text style={styles.label}>{type === 'oddam' ? 'Krótki opis przedmiotu' : 'Krótki opis / Dokładna lokalizacja'}</Text>
             <TextInput
               style={[styles.input, styles.textArea]}
-              placeholder="np. Stoi obok zielonego kontenera, lekko przetarty róg, stan do wzięcia od zaraz..."
+              placeholder={
+                type === 'oddam'
+                  ? 'np. Drewniane krzesło, lekko przetarte siedzisko'
+                  : 'np. Stoi obok zielonego kontenera, lekko przetarty róg, stan do wzięcia od zaraz...'
+              }
               placeholderTextColor="#94A3B8"
               value={description}
               onChangeText={setDescription}
@@ -428,7 +432,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 </TouchableOpacity>
               </View>
               {type === 'oddam' ? (
-                <Text style={styles.durationHint}>Dokładne miejsce odbioru ustalisz w prywatnej rozmowie.</Text>
+                <Text style={styles.durationHint}>Dokładne miejsce odbioru ustal w prywatnej rozmowie. Opis ogłoszenia jest publiczny.</Text>
               ) : (
                 <TextInput
                   style={styles.input}
