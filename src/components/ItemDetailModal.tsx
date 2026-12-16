@@ -390,7 +390,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   {isWystawka
                     ? 'Dokładny punkt na chodniku'
                     : publicPickupAddress
-                      ? 'Publiczny adres odbioru · przybliżony obszar na mapie'
+                      ? item.location.isExact ? 'Dokładny punkt odbioru na mapie' : 'Publiczny adres odbioru · przybliżony obszar na mapie'
                       : 'Dokładne miejsce odbioru ustalisz w prywatnej rozmowie'}
                 </Text>
               </View>

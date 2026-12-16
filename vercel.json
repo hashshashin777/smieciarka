@@ -4,11 +4,31 @@
   "cleanUrls": true,
   "rewrites": [
     {
+      "source": "/api/pickup-address",
+      "has": [
+        {
+          "type": "query",
+          "key": "request",
+          "value": "GetAddress"
+        }
+      ],
+      "destination": "https://services.gugik.gov.pl/uug/"
+    },
+    {
       "source": "/(.*)",
       "destination": "/"
     }
   ],
   "headers": [
+    {
+      "source": "/api/pickup-address",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
     {
       "source": "/_expo/static/(.*)",
       "headers": [

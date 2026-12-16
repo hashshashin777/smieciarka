@@ -16,6 +16,7 @@ it('publishes an opted-in pickup address while keeping the map position approxim
   expect(publicListingLocation('oddam', {
     ...exact,
     address: '  Fikcyjna 123  ',
+    isExact: false,
     publishExactPickupAddress: true,
   })).toEqual({
     latitude: 52.23,
@@ -32,4 +33,9 @@ it('treats a blank opted-in address as approximate only', () => {
     address: ' ',
     publishExactPickupAddress: true,
   })).toEqual({ latitude: 52.23, longitude: 21.01, isExact: false });
+});
+
+it('preserves the exact geocoded point only for a public pickup address', () => {
+  expect(publicListingLocation('oddam', { ...exact, publishExactPickupAddress: true }))
+    .toEqual({ ...exact, publishExactPickupAddress: true });
 });

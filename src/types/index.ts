@@ -15,7 +15,7 @@ export interface LocationCoords {
   longitude: number;
   address?: string;
   publishExactPickupAddress?: boolean;
-  isExact: boolean; // true dla wystawki (dokładny punkt na chodniku), false dla oddam (przybliżony obszar)
+  isExact: boolean; // Dokładny punkt na publicznej mapie
 }
 
 export interface PickupDetails {

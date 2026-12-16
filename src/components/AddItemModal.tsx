@@ -1,3 +1,4 @@
+import { geocodePickupAddress } from '../services/pickupGeocoding';
 import { publicListingLocation } from '../utils/publicListingLocation';
 import React, { useState } from 'react';
 import {
@@ -48,7 +49,9 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const [address, setAddress] = useState('');
   const [publishExactPickupAddress, setPublishExactPickupAddress] = useState(false);
   const [pickupAddress, setPickupAddress] = useState('');
+  const [pickupAddressError, setPickupAddressError] = useState<string | null>(null);
   const isGiveaway = type === 'oddam';
+  const usesExactPickup = isGiveaway && publishExactPickupAddress;
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(
     userCoords ? { latitude: userCoords.latitude, longitude: userCoords.longitude } : null
   );
@@ -78,6 +81,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     setAddress('');
     setPublishExactPickupAddress(false);
     setPickupAddress('');
+    setPickupAddressError(null);
     setCoords(userCoords ? { latitude: userCoords.latitude, longitude: userCoords.longitude } : null);
     setIsLocating(false);
     setIsSubmitting(false);
@@ -192,14 +196,14 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       return;
     }
 
-    if (isGiveaway && publishExactPickupAddress && !pickupAddress.trim()) {
-      Alert.alert('Uzupełnij adres odbioru', 'Wpisz dokładny adres albo wybierz przybliżony obszar.');
+    if (usesExactPickup && !pickupAddress.trim()) {
+      setPickupAddressError('Podaj miejscowość, ulicę i numer budynku albo wybierz przybliżony obszar.');
       return;
     }
 
     const finalLat = coords?.latitude ?? userCoords?.latitude;
     const finalLng = coords?.longitude ?? userCoords?.longitude;
-    if (finalLat === undefined || finalLng === undefined) {
+    if (!usesExactPickup && (finalLat === undefined || finalLng === undefined)) {
       Alert.alert(
         'Brak lokalizacji GPS',
         'Pobierz lokalizację przyciskiem „Pobierz moje GPS”, aby przypiąć znalezisko we właściwym miejscu na mapie.'
@@ -231,8 +235,31 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     doSubmit(finalLat, finalLng);
   };
 
-  const doSubmit = async (finalLat: number, finalLng: number) => {
+  const doSubmit = async (finalLat?: number, finalLng?: number) => {
     setIsSubmitting(true);
+    setPickupAddressError(null);
+
+    if (usesExactPickup) {
+      try {
+        const point = await geocodePickupAddress(pickupAddress.trim());
+        if (!point) {
+          setPickupAddressError('Nie znaleziono jednego dokładnego punktu. Sprawdź miejscowość, ulicę i numer budynku.');
+          setIsSubmitting(false);
+          return;
+        }
+        finalLat = point.latitude;
+        finalLng = point.longitude;
+      } catch {
+        setPickupAddressError('Nie udało się sprawdzić adresu. Spróbuj ponownie za chwilę.');
+        setIsSubmitting(false);
+        return;
+      }
+    }
+
+    if (finalLat === undefined || finalLng === undefined) {
+      setIsSubmitting(false);
+      return;
+    }
 
     const newItem: PostItem = {
       id: `post-${Date.now()}`,
@@ -245,8 +272,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         latitude: finalLat,
         longitude: finalLng,
         address: isGiveaway ? pickupAddress : address.trim() || 'Lokalizacja uliczna',
-        publishExactPickupAddress: isGiveaway && publishExactPickupAddress || undefined,
-        isExact: !isGiveaway,
+        publishExactPickupAddress: usesExactPickup || undefined,
+        isExact: !isGiveaway || usesExactPickup,
       }),
       createdAt: new Date().toISOString(),
       expiresAt:
@@ -314,6 +341,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   styles.typeOption,
                   type === 'wystawka' && styles.typeOptionWystawkaActive,
                 ]}
+                disabled={isSubmitting}
                 onPress={() => setType('wystawka')}
               >
                 <MaterialCommunityIcons
@@ -336,6 +364,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   styles.typeOption,
                   type === 'oddam' && styles.typeOptionOddamActive,
                 ]}
+                disabled={isSubmitting}
                 onPress={() => setType('oddam')}
               >
                 <MaterialCommunityIcons
@@ -436,6 +465,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     <TouchableOpacity
                       style={[styles.pickupLocationOption, !publishExactPickupAddress && styles.pickupLocationSelected]}
                       accessibilityRole="radio"
+                      disabled={isSubmitting}
                       aria-checked={!publishExactPickupAddress}
                       onPress={() => {
                         setPublishExactPickupAddress(false);
@@ -447,6 +477,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     <TouchableOpacity
                       style={[styles.pickupLocationOption, publishExactPickupAddress && styles.pickupLocationSelected]}
                       accessibilityRole="radio"
+                      disabled={isSubmitting}
                       aria-checked={publishExactPickupAddress}
                       onPress={() => setPublishExactPickupAddress(true)}
                     >
@@ -455,35 +486,46 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   </View>
                 </>
               )}
-              <View style={styles.locationHeaderRow}>
-                <Text style={styles.label}>{isGiveaway ? 'Przybliżony obszar na mapie' : 'Adres lub opis miejsca'}</Text>
-                <TouchableOpacity style={styles.gpsAutoBtn} onPress={handleUseCurrentGPS} disabled={isLocating}>
-                  {isLocating ? (
-                    <ActivityIndicator size="small" color={THEME.primary} />
-                  ) : (
-                    <>
-                      <MaterialCommunityIcons name="crosshairs-gps" size={15} color={THEME.primary} />
-                      <Text style={styles.gpsAutoText}>Użyj mojego GPS</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              </View>
+              {!usesExactPickup && (
+                <View style={styles.locationHeaderRow}>
+                  <Text style={styles.label}>{isGiveaway ? 'Przybliżony obszar na mapie' : 'Adres lub opis miejsca'}</Text>
+                  <TouchableOpacity style={styles.gpsAutoBtn} onPress={handleUseCurrentGPS} disabled={isLocating}>
+                    {isLocating ? (
+                      <ActivityIndicator size="small" color={THEME.primary} />
+                    ) : (
+                      <>
+                        <MaterialCommunityIcons name="crosshairs-gps" size={15} color={THEME.primary} />
+                        <Text style={styles.gpsAutoText}>Użyj mojego GPS</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              )}
               {isGiveaway && (
                 <Text style={styles.durationHint}>
                   {publishExactPickupAddress
-                    ? 'Wpisany adres będzie widoczny publicznie. Pozycja na mapie pozostanie przybliżona.'
+                    ? 'Adres i dokładna pinezka będą publiczne. Adres sprawdzimy w Geoportalu.'
                     : 'Dokładne miejsce odbioru ustal w prywatnej rozmowie. Opis ogłoszenia jest publiczny.'}
                 </Text>
               )}
-              {isGiveaway && publishExactPickupAddress && (
-                <TextInput
-                  style={styles.input}
-                  accessibilityLabel="Dokładny adres odbioru"
-                  placeholder="Ulica, numer i miejscowość"
-                  placeholderTextColor="#94A3B8"
-                  value={pickupAddress}
-                  onChangeText={setPickupAddress}
-                />
+              {usesExactPickup && (
+                <>
+                  <TextInput
+                    style={styles.input}
+                    accessibilityLabel="Dokładny adres odbioru"
+                    placeholder="Np. Warszawa, Plac Defilad 1"
+                    placeholderTextColor="#94A3B8"
+                    editable={!isSubmitting}
+                    value={pickupAddress}
+                    onChangeText={(text) => {
+                      setPickupAddress(text);
+                      setPickupAddressError(null);
+                    }}
+                  />
+                  {pickupAddressError && (
+                    <Text accessibilityRole="alert" style={styles.pickupAddressError}>{pickupAddressError}</Text>
+                  )}
+                </>
               )}
               {!isGiveaway && (
                 <TextInput
@@ -842,6 +884,11 @@ const styles = StyleSheet.create({
   },
   locationSection: {
     marginTop: 4,
+  },
+  pickupAddressError: {
+    color: '#B91C1C',
+    fontSize: 13,
+    marginTop: 6,
   },
   pickupLocationOptions: {
     flexDirection: 'row',
