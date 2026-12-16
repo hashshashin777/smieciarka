@@ -46,6 +46,9 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const [category, setCategory] = useState<ItemCategory>('meble');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [address, setAddress] = useState('');
+  const [publishExactPickupAddress, setPublishExactPickupAddress] = useState(false);
+  const [pickupAddress, setPickupAddress] = useState('');
+  const isGiveaway = type === 'oddam';
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(
     userCoords ? { latitude: userCoords.latitude, longitude: userCoords.longitude } : null
   );
@@ -73,6 +76,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     setCategory('meble');
     setPhotoUri(null);
     setAddress('');
+    setPublishExactPickupAddress(false);
+    setPickupAddress('');
     setCoords(userCoords ? { latitude: userCoords.latitude, longitude: userCoords.longitude } : null);
     setIsLocating(false);
     setIsSubmitting(false);
@@ -187,6 +192,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       return;
     }
 
+    if (isGiveaway && publishExactPickupAddress && !pickupAddress.trim()) {
+      Alert.alert('Uzupełnij adres odbioru', 'Wpisz dokładny adres albo wybierz przybliżony obszar.');
+      return;
+    }
+
     const finalLat = coords?.latitude ?? userCoords?.latitude;
     const finalLng = coords?.longitude ?? userCoords?.longitude;
     if (finalLat === undefined || finalLng === undefined) {
@@ -234,8 +244,9 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       location: publicListingLocation(type, {
         latitude: finalLat,
         longitude: finalLng,
-        address: address.trim() || (type === 'wystawka' ? 'Lokalizacja uliczna' : 'Okolice centrum'),
-        isExact: type === 'wystawka',
+        address: isGiveaway ? pickupAddress : address.trim() || 'Lokalizacja uliczna',
+        publishExactPickupAddress: isGiveaway && publishExactPickupAddress || undefined,
+        isExact: !isGiveaway,
       }),
       createdAt: new Date().toISOString(),
       expiresAt:
@@ -418,8 +429,34 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
 
             {/* Address / Location Helper */}
             <View style={styles.locationSection}>
+              {isGiveaway && (
+                <>
+                  <Text style={styles.label}>Lokalizacja odbioru</Text>
+                  <View style={styles.pickupLocationOptions} accessibilityRole="radiogroup">
+                    <TouchableOpacity
+                      style={[styles.pickupLocationOption, !publishExactPickupAddress && styles.pickupLocationSelected]}
+                      accessibilityRole="radio"
+                      aria-checked={!publishExactPickupAddress}
+                      onPress={() => {
+                        setPublishExactPickupAddress(false);
+                        setPickupAddress('');
+                      }}
+                    >
+                      <Text style={styles.categoryChipText}>Przybliżony obszar</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.pickupLocationOption, publishExactPickupAddress && styles.pickupLocationSelected]}
+                      accessibilityRole="radio"
+                      aria-checked={publishExactPickupAddress}
+                      onPress={() => setPublishExactPickupAddress(true)}
+                    >
+                      <Text style={styles.categoryChipText}>Dokładny adres</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              )}
               <View style={styles.locationHeaderRow}>
-                <Text style={styles.label}>{type === 'oddam' ? 'Przybliżony obszar odbioru' : 'Adres lub opis miejsca'}</Text>
+                <Text style={styles.label}>{isGiveaway ? 'Przybliżony obszar na mapie' : 'Adres lub opis miejsca'}</Text>
                 <TouchableOpacity style={styles.gpsAutoBtn} onPress={handleUseCurrentGPS} disabled={isLocating}>
                   {isLocating ? (
                     <ActivityIndicator size="small" color={THEME.primary} />
@@ -431,9 +468,24 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   )}
                 </TouchableOpacity>
               </View>
-              {type === 'oddam' ? (
-                <Text style={styles.durationHint}>Dokładne miejsce odbioru ustal w prywatnej rozmowie. Opis ogłoszenia jest publiczny.</Text>
-              ) : (
+              {isGiveaway && (
+                <Text style={styles.durationHint}>
+                  {publishExactPickupAddress
+                    ? 'Wpisany adres będzie widoczny publicznie. Pozycja na mapie pozostanie przybliżona.'
+                    : 'Dokładne miejsce odbioru ustal w prywatnej rozmowie. Opis ogłoszenia jest publiczny.'}
+                </Text>
+              )}
+              {isGiveaway && publishExactPickupAddress && (
+                <TextInput
+                  style={styles.input}
+                  accessibilityLabel="Dokładny adres odbioru"
+                  placeholder="Ulica, numer i miejscowość"
+                  placeholderTextColor="#94A3B8"
+                  value={pickupAddress}
+                  onChangeText={setPickupAddress}
+                />
+              )}
+              {!isGiveaway && (
                 <TextInput
                   style={styles.input}
                   placeholder="np. ul. Marszałkowska 80 przy bramie"
@@ -487,7 +539,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   style={[styles.checkboxRow, requiresTransport && styles.checkboxRowActive]}
                   onPress={() => setRequiresTransport(!requiresTransport)}
                   accessibilityRole="checkbox"
-                  accessibilityState={{ checked: requiresTransport }}
+                  aria-checked={requiresTransport}
                 >
                   <MaterialCommunityIcons
                     name={requiresTransport ? 'checkbox-marked' : 'checkbox-blank-outline'}
@@ -790,6 +842,23 @@ const styles = StyleSheet.create({
   },
   locationSection: {
     marginTop: 4,
+  },
+  pickupLocationOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 8,
+  },
+  pickupLocationOption: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  pickupLocationSelected: {
+    backgroundColor: THEME.primaryLight,
+    borderColor: THEME.primary,
   },
   locationHeaderRow: {
     flexDirection: 'row',

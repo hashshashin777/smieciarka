@@ -145,6 +145,7 @@ export interface CloudItemRow {
   longitude: number;
   address?: string | null;
   is_exact?: boolean | null;
+  publish_exact_pickup_address?: boolean | null;
   created_at: string;
   expires_at?: string | null;
   status: PostItem['status'];
@@ -167,6 +168,7 @@ export function mapCloudRowToPostItem(row: CloudItemRow): PostItem {
       latitude: row.latitude,
       longitude: row.longitude,
       address: row.address || undefined,
+      publishExactPickupAddress: row.publish_exact_pickup_address === true || undefined,
       isExact: row.is_exact ?? row.type === 'wystawka',
     }),
     createdAt: row.created_at,
@@ -365,6 +367,7 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
     longitude: location.longitude,
     address: location.address || null,
     is_exact: location.isExact,
+    ...(location.publishExactPickupAddress ? { publish_exact_pickup_address: true } : {}),
     status: item.status,
     still_there_votes: item.stillThereVotes,
     taken_votes: item.takenVotes,
