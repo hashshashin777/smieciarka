@@ -1,3 +1,4 @@
+import { publicListingLocation } from '../utils/publicListingLocation';
 import React, { useState } from 'react';
 import {
   View,
@@ -146,6 +147,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         longitude: loc.coords.longitude,
       };
       setCoords(exactCoords);
+      if (type === 'oddam') return;
 
       // Reverse geocoding
       const reverse = await Location.reverseGeocodeAsync(exactCoords);
@@ -229,12 +231,12 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       description: description.trim() || (type === 'wystawka' ? 'Wystawione na ulicy do zabrania.' : 'Do odebrania za darmo.'),
       category,
       photos: [photoUri!],
-      location: {
+      location: publicListingLocation(type, {
         latitude: finalLat,
         longitude: finalLng,
         address: address.trim() || (type === 'wystawka' ? 'Lokalizacja uliczna' : 'Okolice centrum'),
         isExact: type === 'wystawka',
-      },
+      }),
       createdAt: new Date().toISOString(),
       expiresAt:
         type === 'wystawka'
@@ -413,7 +415,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             {/* Address / Location Helper */}
             <View style={styles.locationSection}>
               <View style={styles.locationHeaderRow}>
-                <Text style={styles.label}>Adres lub opis miejsca</Text>
+                <Text style={styles.label}>{type === 'oddam' ? 'Przybliżony obszar odbioru' : 'Adres lub opis miejsca'}</Text>
                 <TouchableOpacity style={styles.gpsAutoBtn} onPress={handleUseCurrentGPS} disabled={isLocating}>
                   {isLocating ? (
                     <ActivityIndicator size="small" color={THEME.primary} />
@@ -425,13 +427,17 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   )}
                 </TouchableOpacity>
               </View>
-              <TextInput
-                style={styles.input}
-                placeholder="np. ul. Marszałkowska 80 przy bramie"
-                placeholderTextColor="#94A3B8"
-                value={address}
-                onChangeText={setAddress}
-              />
+              {type === 'oddam' ? (
+                <Text style={styles.durationHint}>Dokładne miejsce odbioru ustalisz w prywatnej rozmowie.</Text>
+              ) : (
+                <TextInput
+                  style={styles.input}
+                  placeholder="np. ul. Marszałkowska 80 przy bramie"
+                  placeholderTextColor="#94A3B8"
+                  value={address}
+                  onChangeText={setAddress}
+                />
+              )}
             </View>
 
             {/* Specyficzne pola dla typu ogłoszenia (AUDIT-P1-04) */}
