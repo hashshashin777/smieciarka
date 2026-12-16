@@ -56,6 +56,7 @@ import { CityPickerModal } from './src/components/CityPickerModal';
 import { SpotlightBackground } from './src/components/SpotlightBackground';
 import { LoginScreenModal } from './src/components/LoginScreenModal';
 import { ItemChatModal } from './src/components/ItemChatModal';
+import { AccountNotice } from './src/components/AccountModerationTab';
 import { AdminPanelModal } from './src/components/AdminPanelModal';
 import { CityOption } from './src/constants/cities';
 import { BannerSlotId } from './src/constants/banners';
@@ -2603,6 +2604,7 @@ export default function App() {
         />
 
         {/* Panel Administratora */}
+        {currentUser?.id && <AccountNotice key={currentUser.id} />}
         <AdminPanelModal
           visible={isAdminModalVisible}
           onClose={() => setIsAdminModalVisible(false)}
