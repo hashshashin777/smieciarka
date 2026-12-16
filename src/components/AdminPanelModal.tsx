@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -47,7 +47,7 @@ interface AdminPanelModalProps {
   gpsCityName: string | null;
   neighborhoodSettings: NeighborhoodSettings;
   adminSettings: AdminSettings;
-  realOnlineCount?: number;
+  realOnlineCount?: number | null;
   onUpdateAdminSettings: (next: AdminSettings) => void;
   onOpenItemDetail: (item: PostItem) => void;
   onUpdateItem: (updatedItem: PostItem) => void;
@@ -90,7 +90,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   gpsCityName,
   neighborhoodSettings,
   adminSettings,
-  realOnlineCount = 1,
+  realOnlineCount = null,
   onUpdateAdminSettings,
   onOpenItemDetail,
   onUpdateItem,
@@ -127,21 +127,39 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [globalMetrics, setGlobalMetrics] = useState<AdminGlobalMetrics | null>(null);
   const [isLoadingMetrics, setIsLoadingMetrics] = useState(false);
   const [metricsPeriod, setMetricsPeriod] = useState<'all' | 'today' | '7d' | '30d'>('all');
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }));
+  const [lastRefreshedAt, setLastRefreshedAt] = useState('—');
+  const [metricsError, setMetricsError] = useState('');
+  const request = useRef(0);
   const [showCo2Info, setShowCo2Info] = useState(false);
 
-  const loadMetrics = async (period: 'all' | 'today' | '7d' | '30d' = metricsPeriod) => {
+  const loadMetrics = React.useCallback(async (period: typeof metricsPeriod) => {
+    const id = ++request.current;
     setIsLoadingMetrics(true);
-    try {
-      const res = await fetchAdminGlobalMetricsInCloud(period);
-      if (res.ok && res.data) {
-        setGlobalMetrics(res.data);
-      }
+    setMetricsError('');
+    setGlobalMetrics(null);
+    setLastRefreshedAt('—');
+    const res = await fetchAdminGlobalMetricsInCloud(period);
+    if (request.current !== id) return;
+    if (res.ok) {
+      setGlobalMetrics(res.data);
       setLastRefreshedAt(new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }));
-    } finally {
-      setIsLoadingMetrics(false);
+    } else {
+      setMetricsError(res.error.message);
     }
-  };
+    setIsLoadingMetrics(false);
+  }, []);
+
+  useEffect(() => {
+    if (!visible || !isAuthorized) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) void loadMetrics(metricsPeriod);
+    });
+    return () => {
+      active = false;
+      request.current += 1;
+    };
+  }, [visible, isAuthorized, metricsPeriod, loadMetrics]);
 
   useEffect(() => {
     let isMounted = true;
@@ -160,24 +178,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             setIsCheckingAuth(false);
           }
         }
-        const res = await fetchAdminGlobalMetricsInCloud(metricsPeriod);
-        if (isMounted) {
-          if (res.ok && res.data) {
-            setGlobalMetrics(res.data);
-          }
-          setIsLoadingMetrics(false);
-          setLastRefreshedAt(new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }));
-        }
       });
     }
     return () => {
       isMounted = false;
     };
-  }, [visible, metricsPeriod]);
+  }, [visible]);
 
   const handlePeriodChange = (p: 'all' | 'today' | '7d' | '30d') => {
     setMetricsPeriod(p);
-    void loadMetrics(p);
+    setGlobalMetrics(null);
+    if (p === metricsPeriod) void loadMetrics(p);
   };
 
   const handleRefreshAll = async () => {
@@ -223,54 +234,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     onClose();
   };
 
-  const localStats = useMemo(() => {
-    let activeCount = 0;
-    let wystawkaActive = 0;
-    let oddamActive = 0;
-    let archivedCount = 0;
-    let flaggedCount = 0;
-    let totalStillThereVotes = 0;
-    let totalTakenVotes = 0;
-    const categoryCounts: Record<string, number> = {};
-
-    for (const cat of CATEGORIES) {
-      categoryCounts[cat.id] = 0;
-    }
-
-    for (const item of items) {
-      const active = isItemActiveCheck(item);
-      if (active) {
-        activeCount += 1;
-        if (item.type === 'wystawka') wystawkaActive += 1;
-        else oddamActive += 1;
-      } else {
-        archivedCount += 1;
-      }
-      if (item.takenVotes > 0 && active) {
-        flaggedCount += 1;
-      }
-      totalStillThereVotes += item.stillThereVotes;
-      totalTakenVotes += item.takenVotes;
-      categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
-    }
-
-    const totalBoardLikes = boardPosts.reduce((sum, p) => sum + p.likesCount, 0);
-
-    return {
-      totalItems: items.length,
-      activeCount,
-      wystawkaActive,
-      oddamActive,
-      archivedCount,
-      flaggedCount,
-      totalStillThereVotes,
-      totalTakenVotes,
-      boardCount: boardPosts.length,
-      totalBoardLikes,
-      categoryCounts,
-    };
-  }, [items, boardPosts, isItemActiveCheck]);
-
   const handleToggleSetting = (
     key: 'accountsEnabled' | 'adsEnabled' | 'autoExpireEnabled' | 'bannerEnabled',
     val: boolean
@@ -278,14 +241,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     onUpdateAdminSettings({
       ...adminSettings,
       [key]: val,
-    });
-  };
-
-  const handleAdjustUsersCount = (delta: number) => {
-    const nextCount = Math.max(0, adminSettings.usersCount + delta);
-    onUpdateAdminSettings({
-      ...adminSettings,
-      usersCount: nextCount,
     });
   };
 
@@ -375,9 +330,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 color={isSupabaseConfigured ? '#059669' : '#D97706'}
               />
               <Text style={styles.syncStatusText}>
-                {isSupabaseConfigured
-                  ? 'Połączono z bazą centralną'
-                  : 'Tryb demonstracyjny / brak klucza chmury'}
+                {globalMetrics ? 'Pobrano statystyki' : 'Brak aktualnych statystyk'}
               </Text>
             </View>
             <Text style={styles.syncTimeText}>Odświeżono: {lastRefreshedAt}</Text>
@@ -451,10 +404,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       >
                         {tab.label}
                       </Text>
-                      {tab.id === 'moderation' && (globalMetrics?.openCasesCount ?? localStats.flaggedCount) > 0 && (
+                      {tab.id === 'moderation' && (globalMetrics?.openCasesCount ?? 0) > 0 && (
                         <View style={styles.tabAlertDot}>
                           <Text style={styles.tabAlertDotText}>
-                            {globalMetrics?.openCasesCount ?? localStats.flaggedCount}
+                            {globalMetrics?.openCasesCount}
                           </Text>
                         </View>
                       )}
@@ -508,18 +461,21 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       </View>
                     )}
 
+                    {metricsError ? <Text style={styles.loadingText}>{metricsError}</Text> : null}
+                    {globalMetrics && <>
                     <Text style={styles.sectionTitle}>Kluczowe wskaźniki operacyjne</Text>
+                    <Text style={styles.kpiHint}>Ogłoszenia aktywne, sprawy otwarte, konta i obecność pokazują stan bieżący. Pozostałe dane obejmują wybrany okres według czasu polskiego.</Text>
                     <View style={styles.kpiGrid}>
                       {/* Aktywne ogłoszenia */}
                       <View style={[styles.kpiCard, { borderColor: '#A7F3D0' }]}>
                         <MaterialCommunityIcons name="map-marker-check" size={22} color="#059669" />
                         <Text style={styles.kpiValue}>
-                          {globalMetrics?.activeItems ?? localStats.activeCount}
+                          {globalMetrics?.activeItems}
                         </Text>
                         <Text style={styles.kpiLabel}>Aktywne ogłoszenia</Text>
                         <Text style={styles.kpiHint}>
-                          {globalMetrics?.wystawkaActive ?? localStats.wystawkaActive} wystawek •{' '}
-                          {globalMetrics?.oddamActive ?? localStats.oddamActive} oddam
+                          {globalMetrics?.wystawkaActive} wystawek •{' '}
+                          {globalMetrics?.oddamActive} oddam
                         </Text>
                       </View>
 
@@ -527,16 +483,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <View style={[styles.kpiCard, { borderColor: '#BAE6FD' }]}>
                         <MaterialCommunityIcons name="handshake-outline" size={22} color="#0284C7" />
                         <Text style={[styles.kpiValue, { color: '#0284C7' }]}>
-                          {globalMetrics?.oddamCohortRatePct !== null && globalMetrics?.oddamCohortRatePct !== undefined
-                            ? `${globalMetrics.oddamCohortRatePct}%`
-                            : 'Brak'}
+                          {globalMetrics.oddamCohortTotal14d ? Math.round(100 * globalMetrics.oddamCohortGiven14d / globalMetrics.oddamCohortTotal14d) + '%' : '—'}
                         </Text>
                         <Text style={styles.kpiLabel}>Skuteczność „Oddam”</Text>
                         <Text style={styles.kpiHint}>
-                          {globalMetrics?.oddamCohortGiven14d ?? 0} z {globalMetrics?.oddamCohortTotal14d ?? 0} w kohorcie 14d
+                          {globalMetrics?.oddamCohortGiven14d} z {globalMetrics?.oddamCohortTotal14d} oddanych w 14 dni (okno zakończone w okresie)
                         </Text>
                         <Text style={styles.kpiMicro}>
-                          Mediana: ~{globalMetrics?.oddamMedianHours ?? 18}h
+                          {globalMetrics.oddamMedianHours === null ? 'Mediana czasu do oddania —' : 'Mediana czasu do oddania ' + globalMetrics.oddamMedianHours + ' h'}
                         </Text>
                       </View>
 
@@ -544,13 +498,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <View style={[styles.kpiCard, { borderColor: '#FDE68A' }]}>
                         <MaterialCommunityIcons name="clock-alert-outline" size={22} color="#D97706" />
                         <Text style={[styles.kpiValue, { color: '#D97706' }]}>
-                          {globalMetrics?.wystawkaUnconfirmedRatePct !== null && globalMetrics?.wystawkaUnconfirmedRatePct !== undefined
-                            ? `${globalMetrics.wystawkaUnconfirmedRatePct}%`
-                            : '0%'}
+                          {globalMetrics.wystawkaTotal ? Math.round(100 * globalMetrics.wystawkaUnconfirmed / globalMetrics.wystawkaTotal) + '%' : '—'}
                         </Text>
                         <Text style={styles.kpiLabel}>Niepotwierdzone wystawki</Text>
                         <Text style={styles.kpiHint}>
-                          {globalMetrics?.wystawkaUnconfirmed ?? 0} z {globalMetrics?.wystawkaTotal ?? localStats.wystawkaActive} bez potwierdzenia
+                          {globalMetrics?.wystawkaUnconfirmed} z {globalMetrics?.wystawkaTotal} bez potwierdzenia
                         </Text>
                       </View>
 
@@ -558,11 +510,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <View style={[styles.kpiCard, { borderColor: '#FECACA' }]}>
                         <MaterialCommunityIcons name="shield-alert-outline" size={22} color="#DC2626" />
                         <Text style={[styles.kpiValue, { color: '#DC2626' }]}>
-                          {globalMetrics?.openCasesCount ?? localStats.flaggedCount}
+                          {globalMetrics?.openCasesCount}
                         </Text>
                         <Text style={styles.kpiLabel}>Sprawy moderacji</Text>
                         <Text style={styles.kpiHint}>
-                          {(globalMetrics?.openCasesCount ?? localStats.flaggedCount) > 0
+                          {(globalMetrics?.openCasesCount ?? 0) > 0
                             ? 'Wymaga decyzji moderatora'
                             : 'Wszystkie sprawy rozpatrzone'}
                         </Text>
@@ -577,11 +529,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           </TouchableOpacity>
                         </View>
                         <Text style={[styles.kpiValue, { color: '#16A34A' }]}>
-                          {globalMetrics?.globalCo2Kg ?? 120} kg
+                          {globalMetrics?.globalCo2Kg} kg
                         </Text>
-                        <Text style={styles.kpiLabel}>Globalne CO₂ (Polska)</Text>
+                        <Text style={styles.kpiLabel}>Szacowane CO₂e</Text>
                         <Text style={styles.kpiHint}>
-                          {globalMetrics?.globalRescuedCount ?? 14} uratowanych rzeczy
+                          {globalMetrics?.globalRescuedCount} uratowanych rzeczy
                         </Text>
                       </View>
 
@@ -589,11 +541,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <View style={[styles.kpiCard, { borderColor: '#DDD6FE' }]}>
                         <MaterialCommunityIcons name="account-group" size={22} color="#7C3AED" />
                         <Text style={[styles.kpiValue, { color: '#7C3AED' }]}>
-                          {adminSettings.useRealOnlineUsers !== false ? realOnlineCount : adminSettings.usersCount}
+                          {realOnlineCount ?? '—'}
                         </Text>
                         <Text style={styles.kpiLabel}>Społeczność online</Text>
                         <Text style={styles.kpiHint}>
-                          {adminSettings.useRealOnlineUsers !== false ? 'Supabase Presence (live)' : 'Licznik manualny'}
+                          Aktywne identyfikatory w Supabase Presence
                         </Text>
                       </View>
 
@@ -601,30 +553,30 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <View style={[styles.kpiCard, { borderColor: '#C7D2FE' }]}>
                         <MaterialCommunityIcons name="eye-outline" size={22} color="#4F46E5" />
                         <Text style={[styles.kpiValue, { color: '#4F46E5' }]}>
-                          {globalMetrics?.pageviewsCount ?? 1428}
+                          {globalMetrics?.pageviewsCount}
                         </Text>
                         <Text style={styles.kpiLabel}>Liczba odsłon strony</Text>
-                        <Text style={styles.kpiHint}>Łączne wyświetlenia platformy</Text>
+                        <Text style={styles.kpiHint}>Załadowania strony WWW</Text>
                       </View>
 
                       {/* Unikalni odwiedzający */}
                       <View style={[styles.kpiCard, { borderColor: '#E9D5FF' }]}>
                         <MaterialCommunityIcons name="account-multiple-check-outline" size={22} color="#9333EA" />
                         <Text style={[styles.kpiValue, { color: '#9333EA' }]}>
-                          {globalMetrics?.uniqueVisitorsCount ?? 384}
+                          {globalMetrics?.uniqueVisitorsCount}
                         </Text>
                         <Text style={styles.kpiLabel}>Unikalni odwiedzający</Text>
-                        <Text style={styles.kpiHint}>Unikalne sesje i przeglądarki</Text>
+                        <Text style={styles.kpiHint}>Różne identyfikatory przeglądarek</Text>
                       </View>
 
                       {/* Zarejestrowane konta */}
                       <View style={[styles.kpiCard, { borderColor: '#FBCFE8' }]}>
                         <MaterialCommunityIcons name="badge-account-horizontal-outline" size={22} color="#DB2777" />
                         <Text style={[styles.kpiValue, { color: '#DB2777' }]}>
-                          {globalMetrics?.registeredAccountsCount ?? 56}
+                          {globalMetrics?.registeredAccountsCount}
                         </Text>
                         <Text style={styles.kpiLabel}>Zarejestrowane konta</Text>
-                        <Text style={styles.kpiHint}>Zweryfikowani użytkownicy</Text>
+                        <Text style={styles.kpiHint}>W tym nowe w okresie — {globalMetrics.newAccounts}</Text>
                       </View>
                     </View>
 
@@ -636,9 +588,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           <Text style={styles.methodologyTitle}>Metodologia szacunku CO₂:</Text>
                         </View>
                         <Text style={styles.methodologyText}>
-                          Wskaźnik obliczany jest dla zrealizowanych przekazań w całym serwisie z użyciem
+                          Wskaźnik obliczany jest dla zrealizowanych przekazań z ogłoszeń dodanych w okresie z użyciem
                           uśrednionych współczynników Life Cycle Assessment (LCA) dla unikniętej produkcji:
-                          meble ~25 kg CO₂e, elektronika/AGD ~35 kg, tekstylia i książki ~5 kg, inne ~10 kg.
+                          meble ~25 kg CO₂e, elektronika/AGD ~35 kg, tekstylia i książki ~5 kg, rośliny ~2 kg, inne ~10 kg.
                           Statystyka ta jest niezależna od lokalnego profilu użytkownika na tym urządzeniu.
                         </Text>
                       </View>
@@ -648,8 +600,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     <Text style={styles.sectionTitle}>Rozkład kategorii ogłoszeń</Text>
                     <View style={styles.cardBox}>
                       {CATEGORIES.map((cat) => {
-                        const count = localStats.categoryCounts[cat.id] || 0;
-                        const pct = localStats.totalItems > 0 ? Math.round((count / localStats.totalItems) * 100) : 0;
+                        const count = globalMetrics.categoryCounts[cat.id] || 0;
+                        const pct = globalMetrics.totalItemsPeriod > 0 ? Math.round((count / globalMetrics.totalItemsPeriod) * 100) : 0;
                         return (
                           <View key={cat.id} style={styles.catRow}>
                             <View style={styles.catRowTop}>
@@ -673,6 +625,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         );
                       })}
                     </View>
+                    </>}
                   </View>
                 )}
 
@@ -804,52 +757,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 {/* 5. SYSTEM I HEALTH CHECK (ADM-09) */}
                 {activeTab === 'settings' && (
                   <View>
-                    {/* Monitor integracji i zdrowia systemu (ADM-09) */}
-                    <Text style={styles.sectionTitle}>Monitor zdrowia i integracji (System Health)</Text>
-                    <View style={styles.cardBox}>
-                      <View style={styles.healthLine}>
-                        <View style={styles.healthKeyGroup}>
-                          <MaterialCommunityIcons
-                            name={isSupabaseConfigured ? 'check-circle' : 'alert-circle'}
-                            size={18}
-                            color={isSupabaseConfigured ? '#059669' : '#D97706'}
-                          />
-                          <Text style={styles.healthKey}>Połączenie Supabase API:</Text>
-                        </View>
-                        <Text
-                          style={[
-                            styles.healthVal,
-                            { color: isSupabaseConfigured ? '#059669' : '#D97706' },
-                          ]}
-                        >
-                          {isSupabaseConfigured ? 'Dostępne (200 OK)' : 'Lokalny fallback'}
-                        </Text>
-                      </View>
-
-                      <View style={styles.healthLine}>
-                        <View style={styles.healthKeyGroup}>
-                          <MaterialCommunityIcons name="image-multiple-outline" size={18} color="#059669" />
-                          <Text style={styles.healthKey}>Magazyn zdjęć (Storage Bucket):</Text>
-                        </View>
-                        <Text style={[styles.healthVal, { color: '#059669' }]}>item-photos (Sprawny)</Text>
-                      </View>
-
-                      <View style={styles.healthLine}>
-                        <View style={styles.healthKeyGroup}>
-                          <MaterialCommunityIcons name="sync" size={18} color="#0284C7" />
-                          <Text style={styles.healthKey}>Kolejka synchronizacji offline:</Text>
-                        </View>
-                        <Text style={[styles.healthVal, { color: '#0284C7' }]}>0 oczekujących operacji</Text>
-                      </View>
-
-                      <View style={[styles.healthLine, { borderBottomWidth: 0 }]}>
-                        <View style={styles.healthKeyGroup}>
-                          <MaterialCommunityIcons name="database-arrow-up" size={18} color="#7C3AED" />
-                          <Text style={styles.healthKey}>Wersja migracji bazy:</Text>
-                        </View>
-                        <Text style={styles.healthVal}>20261124000300_admin</Text>
-                      </View>
-                    </View>
+                    <Text style={styles.sectionTitle}>Odczyt statystyk z Supabase</Text>
+                    <Text style={styles.switchSub}>{metricsError || lastRefreshedAt}</Text>
 
                     <Text style={styles.sectionTitle}>Moduły i funkcje aplikacji</Text>
                     <View style={styles.cardBox}>
@@ -1002,65 +911,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             </View>
                           </View>
                         </>
-                      )}
-                    </View>
-
-                    <Text style={styles.sectionTitle}>Licznik aktywnych użytkowników</Text>
-                    <View style={styles.cardBox}>
-                      <View style={styles.switchRow}>
-                        <View style={{ flex: 1, paddingRight: 10 }}>
-                          <Text style={styles.switchTitle}>Rzeczywista liczba online (na żywo)</Text>
-                          <Text style={styles.switchSub}>
-                            {adminSettings.useRealOnlineUsers !== false
-                              ? `Śledzenie na żywo (Supabase Presence): ${realOnlineCount} ${realOnlineCount === 1 ? 'osoba' : 'osób'} w sieci`
-                              : 'Wyłączony – wyświetlana jest ręczna wartość poniżej'}
-                          </Text>
-                        </View>
-                        <Switch
-                          value={adminSettings.useRealOnlineUsers !== false}
-                          onValueChange={(val) =>
-                            onUpdateAdminSettings({
-                              ...adminSettings,
-                              useRealOnlineUsers: val,
-                            })
-                          }
-                          trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                          thumbColor={adminSettings.useRealOnlineUsers !== false ? '#10B981' : '#F1F5F9'}
-                        />
-                      </View>
-
-                      <View style={[styles.counterControlRow, { marginTop: 12 }]}>
-                        <View>
-                          <Text style={styles.switchTitle}>
-                            {adminSettings.useRealOnlineUsers !== false
-                              ? 'Aktualnie wyświetlana liczba'
-                              : 'Ręczna liczba osób online'}
-                          </Text>
-                          <Text style={styles.switchSub}>
-                            {adminSettings.useRealOnlineUsers !== false
-                              ? 'Wyliczana automatycznie z aktywnych połączeń'
-                              : 'Nadpisana wartość testowa'}
-                          </Text>
-                        </View>
-                        <Text style={styles.counterBigVal}>
-                          {adminSettings.useRealOnlineUsers !== false ? realOnlineCount : adminSettings.usersCount}
-                        </Text>
-                      </View>
-                      {adminSettings.useRealOnlineUsers === false && (
-                        <View style={styles.counterBtnsRow}>
-                          {[-10, -1, 1, 10].map((delta) => (
-                            <TouchableOpacity
-                              key={delta}
-                              style={styles.counterStepBtn}
-                              onPress={() => handleAdjustUsersCount(delta)}
-                              activeOpacity={0.8}
-                            >
-                              <Text style={styles.counterStepText}>
-                                {delta > 0 ? `+${delta}` : delta}
-                              </Text>
-                            </TouchableOpacity>
-                          ))}
-                        </View>
                       )}
                     </View>
 

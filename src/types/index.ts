@@ -169,24 +169,19 @@ export interface AdminGlobalMetrics {
   oddamActive: number;
   totalItemsPeriod: number;
   oddamGivenCount: number;
+  oddamMedianHours: number | null;
   oddamCohortTotal14d: number;
   oddamCohortGiven14d: number;
-  oddamCohortRatePct: number | null;
-  oddamMedianHours: number;
   wystawkaTotal: number;
   wystawkaUnconfirmed: number;
-  wystawkaUnconfirmedRatePct: number | null;
   openCasesCount: number;
-  oldestOpenCaseAgeHours: number;
-  resolvedCasesCount: number;
-  substantiveResolvedCasesCount: number;
-  substantiveRatePct: number | null;
   globalRescuedCount: number;
   globalCo2Kg: number;
-  co2Methodology: string;
-  pageviewsCount?: number;
-  uniqueVisitorsCount?: number;
-  registeredAccountsCount?: number;
+  pageviewsCount: number;
+  uniqueVisitorsCount: number;
+  registeredAccountsCount: number;
+  newAccounts: number;
+  categoryCounts: Record<string, number>;
 }
 
 export interface ItemConversation {

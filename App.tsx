@@ -104,6 +104,7 @@ import {
   reportItemInCloud,
   resetItemFlagsInCloud,
   updateItemInCloud,
+  recordWebView,
   subscribeToOnlinePresence,
   isSupabaseConfigured,
   supabase,
@@ -251,7 +252,7 @@ export default function App() {
   const [notificationsVisible, setNotificationsVisible] = useState(false);
   const [notificationsLog, setNotificationsLog] = useState<AppNotificationRecord[]>([]);
   const [extendingItemId, setExtendingItemId] = useState<string | null>(null);
-  const [realOnlineCount, setRealOnlineCount] = useState<number>(1);
+  const [realOnlineCount, setRealOnlineCount] = useState<number | null>(null);
   const [isAdminModalVisible, setIsAdminModalVisible] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [isLoginModalVisible, setIsLoginModalVisible] = useState(false);
@@ -753,7 +754,7 @@ export default function App() {
           StorageCache.getLikedBoardPostIds(),
         ]);
 
-        void StorageCache.recordPageview();
+        void recordWebView();
 
         const [
           nSettings,
@@ -949,7 +950,7 @@ export default function App() {
           }
         }, clientKey);
       } catch {
-        if (isMounted) setRealOnlineCount(1);
+        if (isMounted) setRealOnlineCount(null);
       }
     };
 
