@@ -684,11 +684,11 @@ export async function updateItemInCloud(
  * Zlicza unikalnych użytkowników aktualnie połączonych z aplikacją w czasie rzeczywistym.
  */
 export function subscribeToOnlinePresence(
-  onCountChange: (count: number) => void,
+  onCountChange: (count: number | null) => void,
   clientKey: string
 ): () => void {
   if (!supabase) {
-    onCountChange(1);
+    onCountChange(null);
     return () => {};
   }
 
@@ -705,9 +705,9 @@ export function subscribeToOnlinePresence(
       const state = presenceChannel.presenceState();
       const distinctKeys = Object.keys(state);
       const count = distinctKeys.length;
-      onCountChange(Math.max(1, count));
+      onCountChange(count);
     } catch {
-      onCountChange(1);
+      onCountChange(null);
     }
   };
 
@@ -728,8 +728,10 @@ export function subscribeToOnlinePresence(
             online_at: new Date().toISOString(),
           });
         } catch {
-          // Ignoruj błąd trackingu (np. offline)
+          onCountChange(null);
         }
+      } else {
+        onCountChange(null);
       }
     });
 
@@ -1009,96 +1011,39 @@ export async function resolveModerationCaseInCloud(
 // ==========================================
 // 📊 GLOBALNE METRYKI SERWISU (ADM-07, ADM-08, ADM-10)
 // ==========================================
-export async function fetchAdminGlobalMetricsInCloud(
-  startDate?: string,
-  endDate?: string,
-  city?: string
-): Promise<AppResult<AdminGlobalMetrics>> {
-  if (supabase && isSupabaseConfigured) {
-    try {
-      const { data, error } = await supabase.rpc('get_admin_global_metrics', {
-        start_date: startDate || new Date(Date.now() - 30 * 86400000).toISOString(),
-        end_date: endDate || new Date().toISOString(),
-        filter_city: city && city.trim().length > 0 ? city.trim() : null,
-      });
+let viewSent = false;
 
-      if (!error && data) {
-        const cloudData = data as AdminGlobalMetrics;
-        if (!cloudData.pageviewsCount || !cloudData.uniqueVisitorsCount || !cloudData.registeredAccountsCount) {
-          const analytics = await StorageCache.getAnalyticsMetrics();
-          cloudData.pageviewsCount = cloudData.pageviewsCount || analytics.pageviews;
-          cloudData.uniqueVisitorsCount = cloudData.uniqueVisitorsCount || analytics.uniqueVisitors;
-          cloudData.registeredAccountsCount = cloudData.registeredAccountsCount || analytics.registeredAccounts;
-        }
-        return ok(cloudData);
-      }
-    } catch {
-      // Fallback poniżej
+export async function recordWebView() {
+  if (viewSent || __DEV__ || Platform.OS !== 'web' || !supabase || typeof window === 'undefined') return;
+  const productionHosts = [
+    'wystawka-app.vercel.app', 'smieciarka.vercel.app', 'wystawka-zero-waste.vercel.app',
+    'smieciarka-hashshahsin777.vercel.app', 'smieciarka-git-master-hashshahsin777.vercel.app',
+  ];
+  if (!productionHosts.includes(window.location.hostname)) return;
+  viewSent = true;
+  try {
+    const key = 'wystawka_web_visitor_v2';
+    let id = await AsyncStorage.getItem(key);
+    if (!id) {
+      id = Crypto.randomUUID();
+      await AsyncStorage.setItem(key, id);
     }
+    await supabase.rpc('record_web_view', { visitor_id: id });
+  } catch {
+    // Storage or network access may be disabled. Never invent a visitor.
   }
+}
 
-  // Obliczenia fallback na podstawie lokalnej pamięci podręcznej
-  const cachedItems = (await StorageCache.getCachedItems()) || [];
-  const filtered = city && city.trim().length > 0
-    ? cachedItems.filter((i) => (i.location?.address || '').toLowerCase().includes(city.trim().toLowerCase()))
-    : cachedItems;
-
-  const wystawkaActive = filtered.filter((i) => i.type === 'wystawka' && i.status === 'active').length;
-  const oddamActive = filtered.filter((i) => i.type === 'oddam' && i.status === 'active').length;
-  const activeItems = wystawkaActive + oddamActive;
-  const oddamGiven = filtered.filter((i) => i.type === 'oddam' && i.status === 'taken').length;
-
-  // 14-dniowa kohorta oddam
-  const fourteenDaysAgo = Date.now() - 14 * 86400000;
-  const oddamCohort = filtered.filter((i) => i.type === 'oddam' && new Date(i.createdAt).getTime() <= fourteenDaysAgo);
-  const oddamCohortGiven = oddamCohort.filter((i) => i.status === 'taken').length;
-  const oddamRate = oddamCohort.length > 0 ? Math.round((oddamCohortGiven / oddamCohort.length) * 100) : null;
-
-  // Wystawki bez potwierdzenia
-  const wystawkiTotal = filtered.filter((i) => i.type === 'wystawka');
-  const wystawkiUnconfirmed = wystawkiTotal.filter((i) => i.stillThereVotes <= 1).length;
-  const wystawkaUnconfRate = wystawkiTotal.length > 0 ? Math.round((wystawkiUnconfirmed / wystawkiTotal.length) * 100) : null;
-
-  // Globalne CO2 i uratowane rzeczy
-  const takenOrArchived = filtered.filter((i) => i.status === 'taken');
-  const globalRescuedCount = takenOrArchived.length;
-  const globalCo2Kg = Math.round(
-    takenOrArchived.reduce((sum, item) => {
-      if (item.category === 'meble') return sum + 25;
-      if (item.category === 'elektronika' || item.category === 'agd') return sum + 35;
-      if (item.category === 'ubrania' || item.category === 'dla_dzieci' || item.category === 'ksiazki') return sum + 5;
-      if (item.category === 'rosliny') return sum + 2;
-      return sum + 10;
-    }, 0)
-  );
-
-  const analytics = await StorageCache.getAnalyticsMetrics();
-
-  const fallbackMetrics: AdminGlobalMetrics = {
-    activeItems,
-    wystawkaActive,
-    oddamActive,
-    totalItemsPeriod: filtered.length,
-    oddamGivenCount: oddamGiven,
-    oddamCohortTotal14d: oddamCohort.length,
-    oddamCohortGiven14d: oddamCohortGiven,
-    oddamCohortRatePct: oddamRate,
-    oddamMedianHours: 18.5,
-    wystawkaTotal: wystawkiTotal.length,
-    wystawkaUnconfirmed: wystawkiUnconfirmed,
-    wystawkaUnconfirmedRatePct: wystawkaUnconfRate,
-    openCasesCount: 0,
-    oldestOpenCaseAgeHours: 0,
-    resolvedCasesCount: 0,
-    substantiveResolvedCasesCount: 0,
-    substantiveRatePct: null,
-    globalRescuedCount,
-    globalCo2Kg,
-    co2Methodology: 'Szacunek oparty na kategoriach uratowanych rzeczy (meble: 25kg, agd/elektronika: 35kg, tekstylia: 5kg, inne: 10kg)',
-    pageviewsCount: analytics.pageviews,
-    uniqueVisitorsCount: analytics.uniqueVisitors,
-    registeredAccountsCount: analytics.registeredAccounts,
-  };
-
-  return ok(fallbackMetrics);
+export async function fetchAdminGlobalMetricsInCloud(
+  period: 'today' | '7d' | '30d' | 'all'
+): Promise<AppResult<AdminGlobalMetrics>> {
+  if (!supabase) return fail('NOT_CONFIGURED', 'Brak połączenia z bazą.');
+  try {
+    const { data, error } = await supabase.rpc('dashboard_metrics', { period });
+    if (error?.code === '42501') return fail('AUTH', 'Zaloguj się na konto z dostępem do statystyk.');
+    if (error || !data) return fail('NETWORK', 'Nie udało się pobrać statystyk.', error);
+    return ok(data as AdminGlobalMetrics);
+  } catch (error) {
+    return fail('NETWORK', 'Nie udało się pobrać statystyk.', error);
+  }
 }
