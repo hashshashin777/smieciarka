@@ -380,11 +380,13 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
               />
               <View style={{ flex: 1 }}>
                 <Text style={styles.locationTitle}>
-                  {item.location.address || 'Dokładna pozycja GPS na mapie'}
+                  {isWystawka
+                    ? item.location.address || 'Dokładna pozycja GPS na mapie'
+                    : 'Przybliżony obszar odbioru'}
                 </Text>
                 <Text style={styles.locationSub}>
                   {distance ? `${distance.formatted} • ` : ''}
-                  {isWystawka ? 'Dokładny punkt na chodniku' : 'Przybliżony obszar (ochrona prywatności)'}
+                  {isWystawka ? 'Dokładny punkt na chodniku' : 'Dokładne miejsce odbioru ustalisz w prywatnej rozmowie'}
                 </Text>
               </View>
             </View>
