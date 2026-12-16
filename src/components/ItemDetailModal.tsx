@@ -100,6 +100,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
 
   const categoryMeta = CATEGORIES.find((c) => c.id === item.category) || CATEGORIES[CATEGORIES.length - 1];
   const isWystawka = item.type === 'wystawka';
+  const publicPickupAddress = item.location.publishExactPickupAddress ? item.location.address : undefined;
   const countdown = formatRemainingCountdown(item.expiresAt, item.createdAt, item.durationDays, nowMs);
   const distance = userCoords
     ? calculateDistance(userCoords.latitude, userCoords.longitude, item.location.latitude, item.location.longitude)
@@ -382,11 +383,15 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 <Text style={styles.locationTitle}>
                   {isWystawka
                     ? item.location.address || 'Dokładna pozycja GPS na mapie'
-                    : 'Przybliżony obszar odbioru'}
+                    : publicPickupAddress || 'Przybliżony obszar odbioru'}
                 </Text>
                 <Text style={styles.locationSub}>
                   {distance ? `${distance.formatted} • ` : ''}
-                  {isWystawka ? 'Dokładny punkt na chodniku' : 'Dokładne miejsce odbioru ustalisz w prywatnej rozmowie'}
+                  {isWystawka
+                    ? 'Dokładny punkt na chodniku'
+                    : publicPickupAddress
+                      ? 'Publiczny adres odbioru · przybliżony obszar na mapie'
+                      : 'Dokładne miejsce odbioru ustalisz w prywatnej rozmowie'}
                 </Text>
               </View>
             </View>

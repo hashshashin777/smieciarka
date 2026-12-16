@@ -11,3 +11,25 @@ test('publiczne Oddam zawiera przybliżony punkt bez adresu, również przy pono
 test('publiczna wystawka uliczna zachowuje punkt i adres', () => {
   expect(publicListingLocation('wystawka', exact)).toEqual(exact);
 });
+
+it('publishes an opted-in pickup address while keeping the map position approximate', () => {
+  expect(publicListingLocation('oddam', {
+    ...exact,
+    address: '  Fikcyjna 123  ',
+    publishExactPickupAddress: true,
+  })).toEqual({
+    latitude: 52.23,
+    longitude: 21.01,
+    address: 'Fikcyjna 123',
+    publishExactPickupAddress: true,
+    isExact: false,
+  });
+});
+
+it('treats a blank opted-in address as approximate only', () => {
+  expect(publicListingLocation('oddam', {
+    ...exact,
+    address: ' ',
+    publishExactPickupAddress: true,
+  })).toEqual({ latitude: 52.23, longitude: 21.01, isExact: false });
+});

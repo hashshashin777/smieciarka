@@ -14,6 +14,7 @@ export interface LocationCoords {
   latitude: number;
   longitude: number;
   address?: string;
+  publishExactPickupAddress?: boolean;
   isExact: boolean; // true dla wystawki (dokładny punkt na chodniku), false dla oddam (przybliżony obszar)
 }
 
