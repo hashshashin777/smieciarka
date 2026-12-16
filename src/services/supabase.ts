@@ -14,6 +14,7 @@ import {
 } from '../types';
 import { AppResult, fail, ok } from '../types/result';
 import { readEmailConfirmationCallback } from './emailConfirmationCallback';
+import { publicListingLocation } from '../utils/publicListingLocation';
 import { STRINGS_PL } from '../i18n/pl';
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
@@ -162,12 +163,12 @@ export function mapCloudRowToPostItem(row: CloudItemRow): PostItem {
     description: row.description || '',
     category: row.category,
     photos: Array.isArray(row.photos) ? row.photos : [],
-    location: {
+    location: publicListingLocation(row.type, {
       latitude: row.latitude,
       longitude: row.longitude,
       address: row.address || undefined,
       isExact: row.is_exact ?? row.type === 'wystawka',
-    },
+    }),
     createdAt: row.created_at,
     expiresAt: row.expires_at || undefined,
     status: row.status,
@@ -352,6 +353,7 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
     }
   }
 
+  const location = publicListingLocation(item.type, item.location);
   const { error } = await supabase.from('items').insert({
     id: item.id,
     type: item.type,
@@ -359,10 +361,10 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
     description: item.description,
     category: item.category,
     photos: uploadedPhotos,
-    latitude: item.location.latitude,
-    longitude: item.location.longitude,
-    address: item.location.address || null,
-    is_exact: item.location.isExact,
+    latitude: location.latitude,
+    longitude: location.longitude,
+    address: location.address || null,
+    is_exact: location.isExact,
     status: item.status,
     still_there_votes: item.stillThereVotes,
     taken_votes: item.takenVotes,
@@ -384,6 +386,7 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
 
   return ok({
     ...item,
+    location,
     photos: uploadedPhotos,
     userId: currentUserId || undefined,
     editToken: guestToken || undefined,
