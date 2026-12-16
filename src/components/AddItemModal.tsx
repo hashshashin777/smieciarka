@@ -436,7 +436,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     <TouchableOpacity
                       style={[styles.pickupLocationOption, !publishExactPickupAddress && styles.pickupLocationSelected]}
                       accessibilityRole="radio"
-                      accessibilityState={{ checked: !publishExactPickupAddress }}
+                      aria-checked={!publishExactPickupAddress}
                       onPress={() => {
                         setPublishExactPickupAddress(false);
                         setPickupAddress('');
@@ -447,7 +447,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     <TouchableOpacity
                       style={[styles.pickupLocationOption, publishExactPickupAddress && styles.pickupLocationSelected]}
                       accessibilityRole="radio"
-                      accessibilityState={{ checked: publishExactPickupAddress }}
+                      aria-checked={publishExactPickupAddress}
                       onPress={() => setPublishExactPickupAddress(true)}
                     >
                       <Text style={styles.categoryChipText}>Dokładny adres</Text>
@@ -539,7 +539,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   style={[styles.checkboxRow, requiresTransport && styles.checkboxRowActive]}
                   onPress={() => setRequiresTransport(!requiresTransport)}
                   accessibilityRole="checkbox"
-                  accessibilityState={{ checked: requiresTransport }}
+                  aria-checked={requiresTransport}
                 >
                   <MaterialCommunityIcons
                     name={requiresTransport ? 'checkbox-marked' : 'checkbox-blank-outline'}
