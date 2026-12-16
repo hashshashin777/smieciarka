@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Platform,
   KeyboardAvoidingView,
+  Image,
 } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,7 +28,7 @@ import {
   EcoStats,
   NeighborhoodSettings,
 } from '../services/storageCache';
-import { fetchAdminGlobalMetricsInCloud, isSupabaseConfigured } from '../services/supabase';
+import { fetchAdminGlobalMetricsInCloud } from '../services/supabase';
 import { BannerSlotId } from '../constants/banners';
 import { AccountModerationTab } from './AccountModerationTab';
 import { AdminModerationTab } from './AdminModerationTab';
@@ -73,9 +74,9 @@ interface AdminPanelModalProps {
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }[] = [
   { id: 'stats', label: 'Statystyki', icon: 'chart-box-outline' },
-  { id: 'moderation', label: 'Moderacja', icon: 'shield-check-outline' },
+  { id: 'moderation', label: 'Moderacja treści', icon: 'shield-check-outline' },
   { id: 'accounts', label: 'Konta', icon: 'account-lock-outline' },
-  { id: 'notices', label: 'Banery/Info', icon: 'bullhorn-outline' },
+  { id: 'notices', label: 'Banery i komunikaty', icon: 'bullhorn-outline' },
   { id: 'audit', label: 'Audyt', icon: 'history' },
   { id: 'settings', label: 'System', icon: 'cog-outline' },
 ];
@@ -116,6 +117,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 }) => {
   const content = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const scrollTop = React.useCallback(() => content.current?.scrollTo({ y: 0, animated: false }), []);
+  const [wide, setWide] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>('stats');
   const [bannerDraft, setBannerDraft] = useState(adminSettings.bannerText);
   const [noticeTitle, setNoticeTitle] = useState('');
@@ -232,6 +235,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleClosePanel = () => {
+    setMenuOpen(false);
     setIsAuthorized(false);
     setPinInput('');
     setPinError(null);
@@ -275,6 +279,42 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     Alert.alert('Opublikowano wpis ✅', 'Komunikat administratora pojawił się na Tablicy sąsiedzkiej.');
   };
 
+  const currentLabel = ADMIN_TABS.find(tab => tab.id === activeTab)?.label;
+  const openCases = globalMetrics?.openCasesCount ?? 0;
+  const navigation = (
+    <View style={[styles.sidebar, !wide && { width: '100%' }]}>
+      <View style={styles.navHeading}>
+        <Text style={styles.navCaption}>PANEL ADMINISTRATORA</Text>
+        {!wide && (
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Zamknij menu"
+            style={styles.iconButton} onPress={() => setMenuOpen(false)}>
+            <MaterialCommunityIcons name="close" size={23} color="#334155" />
+          </TouchableOpacity>
+        )}
+      </View>
+      <ScrollView contentContainerStyle={styles.navList} keyboardShouldPersistTaps="handled">
+        {ADMIN_TABS.map(tab => {
+          const selected = activeTab === tab.id;
+          return (
+            <TouchableOpacity key={tab.id} accessibilityRole="button" accessibilityState={{ selected }}
+              style={[styles.navItem, selected && styles.navSelected]}
+              onPress={() => {
+                setActiveTab(tab.id);
+                setMenuOpen(false);
+                scrollTop();
+              }}>
+              <MaterialCommunityIcons name={tab.icon} size={21} color={selected ? '#047857' : '#526675'} />
+              <Text style={[styles.navLabel, selected && styles.navLabelSelected]}>{tab.label}</Text>
+              {tab.id === 'moderation' && openCases > 0 && (
+                <Text style={styles.count} accessibilityLabel={openCases + ' otwartych spraw'}>{openCases}</Text>
+              )}
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+
   return (
     <Modal
       visible={visible}
@@ -285,6 +325,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView
           style={styles.flexOne}
+          onLayout={({ nativeEvent }) => {
+            const desktop = nativeEvent.layout.width >= 840;
+            setWide(desktop);
+            if (desktop) setMenuOpen(false);
+          }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           {/* Nagłówek panelu z jasnym źródłem danych i zasięgiem (ADM-01) */}
@@ -294,22 +339,27 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             end={{ x: 1, y: 1 }}
             style={styles.header}
           >
-            <View style={styles.headerLeft}>
-              <View style={styles.headerBadgeIcon}>
-                <MaterialCommunityIcons name="shield-crown" size={22} color="#FDE68A" />
-              </View>
-              <View style={styles.flexOne}>
-                <Text style={styles.headerTitle}>Panel Administratora</Text>
-                <Text style={styles.headerSub} numberOfLines={1}>
-                  {isSupabaseConfigured ? '🟢 Chmura Supabase (Produkcja)' : '🟡 Lokalny bufor / Offline'} • Zakres: Cały serwis (Polska)
-                </Text>
-              </View>
+            {isAuthorized && !wide && (
+              <TouchableOpacity style={styles.iconButton} accessibilityRole="button"
+                accessibilityLabel="Otwórz menu panelu" accessibilityState={{ expanded: menuOpen }}
+                onPress={() => setMenuOpen(true)}>
+                <MaterialCommunityIcons name="menu" size={26} color="#FFFFFF" />
+              </TouchableOpacity>
+            )}
+            <View style={[styles.brand, wide && styles.brandWide]}>
+              <Image source={require('../../assets/web_logo.png')} resizeMode="contain"
+                accessibilityLabel="Wystawka zero waste" style={styles.logo} />
             </View>
-
+            {wide && (
+              <Text style={styles.headerTitle} accessibilityRole="header">
+                {isAuthorized ? currentLabel : 'Panel administratora'}
+              </Text>
+            )}
             <View style={styles.headerActions}>
               <TouchableOpacity
                 onPress={() => void handleRefreshAll()}
-                style={styles.refreshBtn}
+                accessibilityLabel="Odśwież dane" accessibilityRole="button"
+                style={styles.iconButton}
                 activeOpacity={0.8}
                 disabled={isSyncing}
               >
@@ -319,26 +369,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   <MaterialCommunityIcons name="refresh" size={18} color="#FFFFFF" />
                 )}
               </TouchableOpacity>
-              <TouchableOpacity onPress={handleClosePanel} style={styles.closeBtn} activeOpacity={0.8}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Zamknij panel" onPress={handleClosePanel} style={styles.iconButton} activeOpacity={0.8}>
                 <MaterialCommunityIcons name="close" size={20} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
           </LinearGradient>
 
-          {/* Pasek statusu synchronizacji (ADM-01) */}
-          <View style={styles.syncStatusBar}>
-            <View style={styles.syncStatusLeft}>
-              <MaterialCommunityIcons
-                name={isSupabaseConfigured ? 'database-check' : 'database-alert'}
-                size={14}
-                color={isSupabaseConfigured ? '#059669' : '#D97706'}
-              />
-              <Text style={styles.syncStatusText}>
-                {globalMetrics ? 'Pobrano statystyki' : 'Brak aktualnych statystyk'}
-              </Text>
-            </View>
-            <Text style={styles.syncTimeText}>Odświeżono: {lastRefreshedAt}</Text>
-          </View>
+          {!wide && isAuthorized && (
+            <TouchableOpacity style={styles.mobileSection} accessibilityRole="button"
+              accessibilityLabel={'Zmień sekcję. ' + currentLabel} onPress={() => setMenuOpen(true)}>
+              <Text style={styles.mobileTitle}>{currentLabel}</Text>
+              <MaterialCommunityIcons name="chevron-down" size={20} color="#047857" />
+            </TouchableOpacity>
+          )}
 
           {!isAuthorized ? (
             <View style={styles.pinGateContainer}>
@@ -385,40 +428,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               )}
             </View>
           ) : (
-            <>
-              <View style={styles.tabsBar}>
-                {ADMIN_TABS.map((tab) => {
-                  const isActive = activeTab === tab.id;
-                  return (
-                    <TouchableOpacity
-                      key={tab.id}
-                      style={[styles.tabBtn, isActive && styles.tabBtnActive]}
-                      onPress={() => { scrollTop(); setActiveTab(tab.id); }}
-                      activeOpacity={0.8}
-                    >
-                      <MaterialCommunityIcons
-                        name={tab.icon}
-                        size={15}
-                        color={isActive ? '#047857' : '#64748B'}
-                      />
-                      <Text
-                        style={[styles.tabBtnText, isActive && styles.tabBtnTextActive]}
-                        numberOfLines={1}
-                      >
-                        {tab.label}
-                      </Text>
-                      {tab.id === 'moderation' && (globalMetrics?.openCasesCount ?? 0) > 0 && (
-                        <View style={styles.tabAlertDot}>
-                          <Text style={styles.tabAlertDotText}>
-                            {globalMetrics?.openCasesCount}
-                          </Text>
-                        </View>
-                      )}
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
+            <View style={styles.workspace}>
+              {wide ? navigation : (
+                <Modal transparent animationType="fade" visible={visible && menuOpen}
+                  onRequestClose={() => setMenuOpen(false)}>
+                  <View style={styles.drawerLayer}>
+                    <TouchableOpacity accessible={false} style={StyleSheet.absoluteFill}
+                      onPress={() => setMenuOpen(false)} />
+                    <SafeAreaView style={styles.drawer} accessibilityViewIsModal>
+                      {navigation}
+                    </SafeAreaView>
+                  </View>
+                </Modal>
+              )}
               {/* Zawartość aktywnej zakładki */}
               <ScrollView
                 ref={content}
@@ -430,6 +452,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 {/* 1. STATYSTYKI (ADM-01, ADM-07, ADM-08, ADM-10) */}
                 {activeTab === 'stats' && (
                   <View>
+                    <View style={styles.syncStatusBar}>
+                      <MaterialCommunityIcons name={globalMetrics ? 'database-check' : 'database-outline'}
+                        size={16} color={globalMetrics ? '#047857' : '#64748B'} />
+                      <Text style={styles.syncStatusText}>
+                        {globalMetrics ? 'Cały serwis · Odświeżono ' + lastRefreshedAt : 'Statystyki całego serwisu'}
+                      </Text>
+                    </View>
                     {/* Selektor zakresu czasowego (ADM-07) */}
                     <View style={styles.periodRow}>
                       <Text style={styles.periodLabel}>Zakres analizy:</Text>
@@ -993,7 +1022,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </View>
                 )}
               </ScrollView>
-            </>
+            </View>
           )}
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -1010,142 +1039,39 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6,
   },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    flex: 1,
-    marginRight: 10,
+  brand: { flex: 1, height: 50, alignItems: 'center' },
+  brandWide: { flex: 0, flexBasis: 212, minWidth: 212, height: 62, marginRight: 26 },
+  logo: { width: '100%', maxWidth: 188, height: '100%' },
+  headerTitle: { flex: 1, fontFamily: APP_FONT, fontSize: 21, fontWeight: '800', color: '#FFF' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
+  workspace: { flex: 1, flexDirection: 'row' },
+  sidebar: { width: 232, height: '100%', maxWidth: '100%', backgroundColor: '#FFF', borderRightWidth: 1, borderRightColor: '#DDE6EB' },
+  drawerLayer: { flex: 1, backgroundColor: 'rgba(9,30,39,0.48)' },
+  drawer: { flex: 1, width: 284, maxWidth: '88%', backgroundColor: '#FFF' },
+  navHeading: { flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingLeft: 20, paddingRight: 6 },
+  navCaption: { flex: 1, fontFamily: APP_FONT, fontWeight: '800', fontSize: 11, letterSpacing: 1, color: '#536777' },
+  navList: { gap: 6, paddingHorizontal: 10, paddingBottom: 20 },
+  navItem: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12,
+    paddingHorizontal: 12, minHeight: 50, borderRadius: 12,
   },
-  headerBadgeIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(253, 230, 138, 0.4)',
+  navSelected: { backgroundColor: '#DCF6EC' },
+  navLabel: { flex: 1, fontFamily: APP_FONT, fontSize: 14, fontWeight: '600', color: '#334155' },
+  navLabelSelected: { color: '#056346', fontWeight: '800' },
+  count: { color: '#92400E', backgroundColor: '#FEF3C7', paddingHorizontal: 7, paddingVertical: 3,
+    borderRadius: 10, fontSize: 12, fontWeight: '800' },
+  mobileSection: {
+    minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16,
+    backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0',
   },
-  headerTitle: {
-    fontFamily: APP_FONT,
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  headerSub: {
-    fontFamily: APP_FONT,
-    fontSize: 11,
-    color: '#A7F3D0',
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  refreshBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  syncStatusBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  syncStatusLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  syncStatusText: {
-    fontSize: 11,
-    fontFamily: APP_FONT,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  syncTimeText: {
-    fontSize: 11,
-    fontFamily: APP_FONT,
-    color: '#94A3B8',
-  },
-  tabsBar: {
-    flexWrap: 'wrap',
-    flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    gap: 4,
-  },
-  tabBtn: {
-    flexGrow: 1,
-    flexBasis: '30%',
-    minHeight: 42,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    paddingVertical: 7,
-    paddingHorizontal: 4,
-    borderRadius: 10,
-    backgroundColor: '#F8FAFC',
-  },
-  tabBtnActive: {
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-  },
-  tabBtnText: {
-    fontFamily: APP_FONT,
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  tabBtnTextActive: {
-    color: '#047857',
-    fontWeight: '800',
-  },
-  tabAlertDot: {
-    backgroundColor: '#F59E0B',
-    minWidth: 15,
-    height: 15,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  tabAlertDotText: {
-    fontSize: 9,
-    fontWeight: '900',
-    color: '#FFFFFF',
-  },
+  mobileTitle: { flex: 1, fontFamily: APP_FONT, fontWeight: '800', color: '#065F46', fontSize: 16 },
+  syncStatusBar: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 },
+  syncStatusText: { flex: 1, fontFamily: APP_FONT, fontSize: 12, fontWeight: '600', color: '#475569' },
   scrollArea: {
+    minWidth: 0,
     flex: 1,
   },
   scrollContent: {
@@ -1153,6 +1079,8 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   periodRow: {
+    flexWrap: 'wrap',
+    gap: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
