@@ -1,5 +1,3 @@
-import { Platform } from 'react-native';
-
 interface AddressResult {
   city?: string;
   number?: string;
@@ -22,9 +20,7 @@ export function exactPickupCoordinates(data: { type?: string; results?: Record<s
 }
 
 export async function geocodePickupAddress(address: string) {
-  const endpoint = Platform.OS === 'web' && !__DEV__
-    ? '/api/pickup-address'
-    : 'https://services.gugik.gov.pl/uug/';
+  const endpoint = 'https://services.gugik.gov.pl/uug/';
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {

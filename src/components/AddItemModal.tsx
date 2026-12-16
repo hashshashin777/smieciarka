@@ -50,6 +50,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const [publishExactPickupAddress, setPublishExactPickupAddress] = useState(false);
   const [pickupAddress, setPickupAddress] = useState('');
   const [pickupAddressError, setPickupAddressError] = useState<string | null>(null);
+  const [checkedPickup, setCheckedPickup] = useState<{ address: string; latitude: number; longitude: number } | null>(null);
+  const [checkingPickupAddress, setCheckingPickupAddress] = useState(false);
   const isGiveaway = type === 'oddam';
   const usesExactPickup = isGiveaway && publishExactPickupAddress;
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(
@@ -82,6 +84,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     setPublishExactPickupAddress(false);
     setPickupAddress('');
     setPickupAddressError(null);
+    setCheckedPickup(null);
     setCoords(userCoords ? { latitude: userCoords.latitude, longitude: userCoords.longitude } : null);
     setIsLocating(false);
     setIsSubmitting(false);
@@ -177,7 +180,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   };
 
   const handleClose = () => {
-    if (isSubmitting) return;
+    if (isSubmitting || checkingPickupAddress) return;
     resetForm();
     onClose();
   };
@@ -185,7 +188,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   useWebModalEscape(visible, handleClose);
 
   const handleSubmit = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || checkingPickupAddress) return;
     if (!title.trim()) {
       Alert.alert('Uzupełnij tytuł', 'Podaj nazwę przedmiotu (np. "Fotel drewniany").');
       return;
@@ -235,25 +238,45 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     doSubmit(finalLat, finalLng);
   };
 
+  const verifyPickupAddress = async () => {
+    const query = pickupAddress.trim();
+    if (!query) {
+      setPickupAddressError('Podaj miejscowość, ulicę i numer budynku.');
+      return null;
+    }
+    if (checkedPickup?.address === query) return checkedPickup;
+
+    setCheckingPickupAddress(true);
+    setPickupAddressError(null);
+    try {
+      const point = await geocodePickupAddress(query);
+      if (!point) {
+        setPickupAddressError('Nie znaleziono jednego dokładnego punktu. Sprawdź miejscowość, ulicę i numer budynku.');
+        return null;
+      }
+      const checked = { ...point, address: query };
+      setCheckedPickup(checked);
+      return checked;
+    } catch {
+      setPickupAddressError('Nie udało się sprawdzić adresu. Spróbuj ponownie za chwilę.');
+      return null;
+    } finally {
+      setCheckingPickupAddress(false);
+    }
+  };
+
   const doSubmit = async (finalLat?: number, finalLng?: number) => {
     setIsSubmitting(true);
     setPickupAddressError(null);
 
     if (usesExactPickup) {
-      try {
-        const point = await geocodePickupAddress(pickupAddress.trim());
-        if (!point) {
-          setPickupAddressError('Nie znaleziono jednego dokładnego punktu. Sprawdź miejscowość, ulicę i numer budynku.');
-          setIsSubmitting(false);
-          return;
-        }
-        finalLat = point.latitude;
-        finalLng = point.longitude;
-      } catch {
-        setPickupAddressError('Nie udało się sprawdzić adresu. Spróbuj ponownie za chwilę.');
+      const point = await verifyPickupAddress();
+      if (!point) {
         setIsSubmitting(false);
         return;
       }
+      finalLat = point.latitude;
+      finalLng = point.longitude;
     }
 
     if (finalLat === undefined || finalLng === undefined) {
@@ -319,11 +342,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
           {/* Top Header */}
           <View style={styles.topBar}>
-            <TouchableOpacity onPress={handleClose} style={styles.cancelBtn} disabled={isSubmitting}>
+            <TouchableOpacity onPress={handleClose} style={styles.cancelBtn} disabled={isSubmitting || checkingPickupAddress}>
               <Text style={styles.cancelBtnText}>Anuluj</Text>
             </TouchableOpacity>
             <Text style={styles.topBarTitle}>Dodaj do Śmieciarki</Text>
-            <TouchableOpacity onPress={handleSubmit} style={styles.publishBtn} disabled={isSubmitting}>
+            <TouchableOpacity onPress={handleSubmit} style={styles.publishBtn} disabled={isSubmitting || checkingPickupAddress}>
               {isSubmitting ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
@@ -341,7 +364,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   styles.typeOption,
                   type === 'wystawka' && styles.typeOptionWystawkaActive,
                 ]}
-                disabled={isSubmitting}
+                disabled={isSubmitting || checkingPickupAddress}
                 onPress={() => setType('wystawka')}
               >
                 <MaterialCommunityIcons
@@ -364,7 +387,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   styles.typeOption,
                   type === 'oddam' && styles.typeOptionOddamActive,
                 ]}
-                disabled={isSubmitting}
+                disabled={isSubmitting || checkingPickupAddress}
                 onPress={() => setType('oddam')}
               >
                 <MaterialCommunityIcons
@@ -465,11 +488,13 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     <TouchableOpacity
                       style={[styles.pickupLocationOption, !publishExactPickupAddress && styles.pickupLocationSelected]}
                       accessibilityRole="radio"
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || checkingPickupAddress}
                       aria-checked={!publishExactPickupAddress}
                       onPress={() => {
                         setPublishExactPickupAddress(false);
                         setPickupAddress('');
+                        setCheckedPickup(null);
+                        setPickupAddressError(null);
                       }}
                     >
                       <Text style={styles.categoryChipText}>Przybliżony obszar</Text>
@@ -477,7 +502,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     <TouchableOpacity
                       style={[styles.pickupLocationOption, publishExactPickupAddress && styles.pickupLocationSelected]}
                       accessibilityRole="radio"
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || checkingPickupAddress}
                       aria-checked={publishExactPickupAddress}
                       onPress={() => setPublishExactPickupAddress(true)}
                     >
@@ -515,13 +540,25 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     accessibilityLabel="Dokładny adres odbioru"
                     placeholder="Np. Warszawa, Plac Defilad 1"
                     placeholderTextColor="#94A3B8"
-                    editable={!isSubmitting}
+                    editable={!isSubmitting && !checkingPickupAddress}
                     value={pickupAddress}
                     onChangeText={(text) => {
                       setPickupAddress(text);
+                      setCheckedPickup(null);
                       setPickupAddressError(null);
                     }}
                   />
+                  <TouchableOpacity
+                    style={styles.pickupLocationOption}
+                    accessibilityRole="button"
+                    disabled={isSubmitting || checkingPickupAddress}
+                    onPress={verifyPickupAddress}
+                  >
+                    <Text style={styles.categoryChipText}>{checkingPickupAddress ? 'Sprawdzam adres…' : 'Sprawdź adres'}</Text>
+                  </TouchableOpacity>
+                  {checkedPickup?.address === pickupAddress.trim() && (
+                    <Text accessibilityLiveRegion="polite" style={styles.durationHint}>Znaleziono dokładny punkt odbioru.</Text>
+                  )}
                   {pickupAddressError && (
                     <Text accessibilityRole="alert" style={styles.pickupAddressError}>{pickupAddressError}</Text>
                   )}
