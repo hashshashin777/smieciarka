@@ -2006,8 +2006,8 @@ export default function App() {
         {!isDesktopWeb && (
           <View style={styles.mobileAccountNav}>
             <TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
-              <AccountAvatar uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
               <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>
+              <AccountAvatar uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
             </TouchableOpacity>
             <TouchableOpacity style={styles.mobileAccountButton} onPress={() => setViewMode('saved')} accessibilityRole="button" accessibilityLabel="Zapisane">
               <MaterialCommunityIcons name="heart-outline" size={24} color="#047857" />

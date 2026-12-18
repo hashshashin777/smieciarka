@@ -473,8 +473,8 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
               </Pressable>
               <View style={styles.accountDivider} />
               <TouchableOpacity style={styles.navLink} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
-                <AccountAvatar uri={avatarUri} desktop color="#FFFFFF" />
                 <Text style={styles.navLinkText}>Moje konto</Text>
+                <AccountAvatar uri={avatarUri} desktop color="#FFFFFF" />
               </TouchableOpacity>
             </View>
           </View>
