@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
 import {
   View,
@@ -63,6 +64,7 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
   onSaveSettings,
   itemsInRadiusCount = 0,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const [radius, setRadius] = React.useState(clampNeighborhoodRadius(settings.radiusKm));
   const [scope, setScope] = React.useState<NeighborhoodScope>(getNeighborhoodScope(settings));
@@ -408,7 +410,7 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(2, 30, 38, 0.65)',

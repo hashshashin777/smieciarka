@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useState } from 'react';
 import {
   View,
@@ -35,6 +36,7 @@ export const SavedTab: React.FC<SavedTabProps> = ({
   onToggleSavePost,
   onExplore,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   const [subFilter, setSubFilter] = useState<'all' | 'items' | 'posts'>('all');
 
   const totalCount = savedItems.length + savedBoardPosts.length;
@@ -133,7 +135,7 @@ export const SavedTab: React.FC<SavedTabProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: 'transparent',

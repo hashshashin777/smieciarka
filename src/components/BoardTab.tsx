@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useState } from 'react';
 import {
   View,
@@ -24,7 +25,7 @@ interface BoardTabProps {
   onToggleSavePost?: (postId: string) => void;
   isRefreshing?: boolean;
   onRefresh?: () => void;
-  onBlockAuthor?: (authorName: string) => void;
+  onBlockAuthor?: (authorName: string, id?:string) => void;
 }
 
 export const BoardTab: React.FC<BoardTabProps> = ({
@@ -39,6 +40,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
   onRefresh,
   onBlockAuthor,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   const [selectedTag, setSelectedTag] = useState<'all' | BoardTag>('all');
 
   // Filtrowanie postów po tagu i wyszukiwarce
@@ -158,7 +160,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: 'transparent',

@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
 import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -22,6 +23,7 @@ const ItemCardComponent: React.FC<ItemCardProps> = ({
   isSaved = false,
   onToggleSave,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   const [imageError, setImageError] = React.useState(false);
   const categoryMeta = CATEGORIES.find((c) => c.id === item.category) || CATEGORIES[CATEGORIES.length - 1];
   
@@ -187,7 +189,7 @@ const ItemCardComponent: React.FC<ItemCardProps> = ({
 export const ItemCard = React.memo(ItemCardComponent);
 ItemCard.displayName = 'ItemCard';
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 18,

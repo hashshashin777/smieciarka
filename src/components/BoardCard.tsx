@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert, Share } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -12,7 +13,7 @@ interface BoardCardProps {
   onLikeToggle?: (postId: string) => void;
   isSaved?: boolean;
   onToggleSave?: (postId: string) => void;
-  onBlockAuthor?: (authorName: string) => void;
+  onBlockAuthor?: (authorName: string, id?:string) => void;
 }
 
 const BoardCardComponent: React.FC<BoardCardProps> = ({
@@ -23,6 +24,7 @@ const BoardCardComponent: React.FC<BoardCardProps> = ({
   onToggleSave,
   onBlockAuthor,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   const [localLiked, setLocalLiked] = useState(false);
   const isControlled = isLiked !== undefined;
   const liked = isControlled ? isLiked : localLiked;
@@ -57,8 +59,7 @@ const BoardCardComponent: React.FC<BoardCardProps> = ({
           style: 'destructive',
           onPress: () => {
             if (onBlockAuthor) {
-              onBlockAuthor(post.authorName);
-              Alert.alert('Zablokowano', `Użytkownik ${post.authorName} został zablokowany.`);
+              onBlockAuthor(post.authorName,post.userId);
             }
           },
         },
@@ -227,7 +228,7 @@ const BoardCardComponent: React.FC<BoardCardProps> = ({
 export const BoardCard = React.memo(BoardCardComponent);
 BoardCard.displayName = 'BoardCard';
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,

@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -12,6 +13,7 @@ interface ChatInboxProps {
 }
 
 export function ChatInbox({ userId, itemId, onSelect }: ChatInboxProps) {
+  const styles=useThemeStyles(baseStyles);
   const [conversations, setConversations] = useState<ItemConversation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,13 +55,13 @@ export function ChatInbox({ userId, itemId, onSelect }: ChatInboxProps) {
           <Pressable
             onPress={() => onSelect(conversation)}
             accessibilityRole="button"
-            accessibilityLabel={`Rozmowa z ${name} o ogłoszeniu ${conversation.itemTitle}`}
+            accessibilityLabel={`Rozmowa z ${name}`}
             style={styles.row}
           >
             <MaterialCommunityIcons name="account-outline" size={23} color="#059669" />
             <View style={styles.description}>
-              <Text style={styles.title} numberOfLines={1}>{conversation.itemTitle}</Text>
-              <Text style={styles.name} numberOfLines={1}>{name}</Text>
+              <Text style={styles.title} numberOfLines={1}>{name}</Text>
+
             </View>
             <Text style={styles.time}>{formatRelativeTime(conversation.createdAt)}</Text>
             <MaterialCommunityIcons name="chevron-right" size={20} color="#64748B" />
@@ -70,7 +72,7 @@ export function ChatInbox({ userId, itemId, onSelect }: ChatInboxProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   list: { padding: 16, gap: 8 },
   row: {
     alignItems: 'center',

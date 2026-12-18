@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, TextInput, Alert, Image, ScrollView, Linking } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -37,6 +38,7 @@ export const Header: React.FC<HeaderProps> = ({
   customBanners,
   bannerIntervalSeconds = 4,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   const currentSlotId = viewMode === 'home' ? null : viewMode;
   const currentSlotBanners = React.useMemo(() => {
     if (!currentSlotId) return [];
@@ -360,7 +362,7 @@ export const Header: React.FC<HeaderProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 16,

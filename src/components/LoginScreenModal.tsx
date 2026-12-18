@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useRef, useState } from 'react';
 import {
   View,
@@ -87,6 +88,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   onLoginSuccess,
   onContinueAsGuest,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   const { width, height } = useWindowDimensions();
 
   // Tryb: rejestracja nowego konta vs logowanie do istniejącego
@@ -636,7 +638,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   fill: { flex: 1 },
   webBackdrop: {
     backgroundColor: 'rgba(16, 43, 35, 0.32)',

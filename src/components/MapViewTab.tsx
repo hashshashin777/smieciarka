@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useRef, useEffect } from 'react';
 import {
   View,
@@ -64,6 +65,7 @@ export const MapViewTab: React.FC<MapViewTabProps> = ({
   gpsCityName = null,
   onOpenCityPicker,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const mapRef = useRef<any>(null);
   const prevCityIdRef = useRef<string | null | undefined>(undefined);
@@ -398,7 +400,7 @@ export const MapViewTab: React.FC<MapViewTabProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     position: 'relative',

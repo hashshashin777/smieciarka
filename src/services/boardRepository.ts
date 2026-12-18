@@ -8,6 +8,7 @@ export interface CloudBoardRow {
   title: string;
   content: string;
   tag: BoardPost['tag'];
+  user_id?: string | null;
   author_name?: string | null;
   location_area?: string | null;
   contact_info?: string | null;
@@ -21,6 +22,7 @@ export function mapCloudRowToBoardPost(row: CloudBoardRow): BoardPost {
     title: row.title,
     content: row.content,
     tag: row.tag,
+    userId: row.user_id || undefined,
     authorName: row.author_name || 'Sąsiad',
     locationArea: row.location_area || undefined,
     contactInfo: row.contact_info || undefined,

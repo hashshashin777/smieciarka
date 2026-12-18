@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -17,6 +18,7 @@ export function DesktopChatView({
   onOpenAuth,
   onOpenConversation,
 }: DesktopChatViewProps) {
+  const styles=useThemeStyles(baseStyles);
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -36,7 +38,7 @@ export function DesktopChatView({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     minHeight: 420,
     maxHeight: 660,

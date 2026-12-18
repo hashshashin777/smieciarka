@@ -1,3 +1,7 @@
+import { DarkMode, themed } from './src/hooks/useThemeStyles';
+import { router, Slot } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AccountContext } from './src/components/AccountScreen';
 import { useFonts } from 'expo-font';
 import { Montserrat_400Regular } from '@expo-google-fonts/montserrat';
 import { EmailConfirmationNotice } from './src/components/EmailConfirmationNotice';
@@ -187,8 +191,8 @@ const SAMPLE_BOARD_IDS = new Set([
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({ Montserrat: Montserrat_400Regular });
-  const [items, setItems] = useState<PostItem[]>(INITIAL_ITEMS);
-  const [boardPosts, setBoardPosts] = useState<BoardPost[]>(INITIAL_BOARD_POSTS);
+  const [allItems, setItems] = useState<PostItem[]>(INITIAL_ITEMS);
+  const [allPosts, setBoardPosts] = useState<BoardPost[]>(INITIAL_BOARD_POSTS);
   const [savedItemIds, setSavedItemIds] = useState<string[]>([]);
   const [savedBoardPostIds, setSavedBoardPostIds] = useState<string[]>([]);
   const [likedBoardPostIds, setLikedBoardPostIds] = useState<string[]>([]);
@@ -249,7 +253,7 @@ export default function App() {
   // Autoryzacja i konta (Apple, Google, Facebook) + Tryb Gość + Panel Admina
   const [adminSettings, setAdminSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
   const [registeredCount, setRegisteredCount] = useState<number | null>(null);
-  const [accountVisible, setAccountVisible] = useState(false);
+
   const [notificationsVisible, setNotificationsVisible] = useState(false);
   const [notificationsLog, setNotificationsLog] = useState<AppNotificationRecord[]>([]);
   const [extendingItemId, setExtendingItemId] = useState<string | null>(null);
@@ -265,6 +269,42 @@ export default function App() {
   neighborhoodSettingsRef.current = neighborhoodSettings;
   const userLocationRef = useRef(userCoords);
   userLocationRef.current = userCoords;
+  const [publicName,setPublicName]=useState<string>();
+  const [profileSource,setProfileSource]=useState<PostItem|null>(null);
+  const [fromProfile,setFromProfile]=useState(false);
+  const [dark,setDark]=useState(false);
+  const styles=themed(baseStyles,dark);
+  const [blocks,setBlocks]=useState<{target:string;label:string}[]>([]);
+  useEffect(()=>{void AsyncStorage.getItem('appearance').then(v=>setDark(v==='dark')).catch(()=>{});},[]);
+  const memberId=currentUser?.id;
+  useEffect(()=>{
+    let live=true;
+    setBlocks([]);
+    setPublicName(undefined);
+    if(memberId&&supabase){
+      void supabase.from('member_blocks').select('target,label').eq('actor',memberId).then(({data,error})=>{
+        if(!live)return;
+        if(error)Alert.alert('Nie udało się odczytać blokad.');
+        else setBlocks(data);
+      });
+      void supabase.from('member_profiles').select('display_name').eq('id',memberId).maybeSingle().then(({data})=>{
+        if(live&&data?.display_name){setPublicName(data.display_name);setCurrentUser(u=>u&&({...u,name:data.display_name}));}
+      });
+    }
+    return ()=>{live=false};
+  },[memberId]);
+  const changeBlock=async(target:string,label:string,add:boolean)=>{
+    if(!supabase||!memberId)throw Error('Zaloguj się, aby zarządzać blokadami.');
+    const table=supabase.from('member_blocks');
+    const result=add?await table.insert({actor:memberId,target,label:label.slice(0,80)}):
+      await table.delete().eq('actor',memberId).eq('target',target);
+    if(result.error)throw Error('Nie udało się zmienić blokady.');
+    setBlocks(old=>add?[...old,{target,label}]:old.filter(b=>b.target!==target));
+    if(add)setDetailItem(null);
+  };
+  const hidden=React.useMemo(()=>new Set(blocks.map(b=>b.target)),[blocks]);
+  const items=React.useMemo(()=>allItems.filter(i=>!i.userId||!hidden.has(i.userId)),[allItems,hidden]);
+  const boardPosts=React.useMemo(()=>allPosts.filter(i=>!i.userId||!hidden.has(i.userId)),[allPosts,hidden]);
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
   const isChatModalVisibleRef = useRef(isChatModalVisible);
@@ -524,7 +564,7 @@ export default function App() {
 
           const newItem = mapCloudRowToPostItem(row);
           const me = currentUserRef.current;
-          if (me && (newItem.userId === me.id || newItem.authorName === me.name)) {
+          if (me && (newItem.userId === me.id)) {
             return;
           }
 
@@ -576,7 +616,7 @@ export default function App() {
         if (item.type !== 'oddam' || item.status !== 'active' || !item.expiresAt) continue;
 
         const isUserOwned = Boolean(
-          (currentUser && (item.userId === currentUser.id || item.authorName === currentUser.name)) ||
+          (currentUser && (item.userId === currentUser.id)) ||
             (await StorageCache.getGuestItemToken(item.id))
         );
         if (!isUserOwned) continue;
@@ -990,7 +1030,7 @@ export default function App() {
   }, [currentUser?.id]);
 
   const openAccount = () => {
-    if (currentUser) setAccountVisible(true);
+    if (currentUser) router.push('/konto/home');
     else setIsLoginModalVisible(true);
   };
 
@@ -1139,6 +1179,7 @@ export default function App() {
 
   // Handlers
   const handleAddItem = async (newItem: PostItem): Promise<boolean> => {
+    newItem = {...newItem,authorName: currentUser ? publicName || 'Sąsiad' : 'Gość'};
     let itemToSave = newItem;
     if (isSupabaseConfigured) {
       const res = await insertItemToCloud(newItem);
@@ -1402,16 +1443,20 @@ export default function App() {
     setIsLoginModalVisible(false);
   };
 
-  const handleSignOut = async () => {
+  const handleSignOut = async (incomplete=false) => {
     await AuthService.signOut();
+    setIsChatModalVisible(false);
+    setChatItem(null);
+    setProfileSource(null);
     setCurrentUser(null);
     Alert.alert(
-      'Wylogowano',
-      'Przełączono do trybu Gościa. Możesz przeglądać i dodawać wystawki bez konta.'
+      incomplete?'Sprawdź usuwanie zdjęć':'Wylogowano',
+      incomplete?'Konto usunięto. Nie udało się potwierdzić usunięcia wszystkich plików z magazynu. Skontaktuj się z pomocą.':'Przełączono do trybu Gościa. Możesz przeglądać i dodawać wystawki bez konta.'
     );
   };
 
-  const handleOpenChat = (item: PostItem | null = null) => {
+  const handleOpenChat = (item: PostItem | null = null, profile = false) => {
+    setFromProfile(profile);
     if (!adminSettings.accountsEnabled) return;
     if (!currentUser) {
       setDetailItem(null);
@@ -1797,7 +1842,7 @@ export default function App() {
   const expiringOddamItems = items.filter((item) => {
     if (item.type !== 'oddam' || item.status === 'taken') return false;
     const isOwned = Boolean(
-      currentUser && (item.userId === currentUser.id || item.authorName === currentUser.name)
+      currentUser && (item.userId === currentUser.id)
     );
     if (!isOwned || !item.expiresAt) return false;
     const msLeft = new Date(item.expiresAt).getTime() - Date.now();
@@ -1820,24 +1865,23 @@ export default function App() {
   };
 
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider><DarkMode.Provider value={dark}>
       <EmailConfirmationNotice />
       <PasswordRecoveryModal />
-      {[{ title: 'Twoje Konto', visible: accountVisible, close: () => setAccountVisible(false) },
-        { title: 'Powiadomienia', visible: notificationsVisible, close: () => setNotificationsVisible(false) }].map(({ title, visible, close }) => (
+      <AccountContext.Provider value={{
+        user:currentUser, visibleItem:isItemVisible,source:profileSource,dark,enabled:adminSettings.accountsEnabled,
+        blocks,changeBlock,signOut:handleSignOut,
+        theme:async value=>{await AsyncStorage.setItem('appearance',value?'dark':'light');setDark(value)},
+        rename:name=>{setPublicName(name);setCurrentUser(u=>u&&({...u,name}))},
+        notifications:()=>{router.replace('/');setIsNeighborhoodModalVisible(true)},
+        open:item=>{router.replace('/');setDetailItem(item)},
+        chat:item=>{router.replace('/');handleOpenChat(item,true)}
+      }}><View style={{position:"absolute",width:0,height:0}}><Slot/></View></AccountContext.Provider>
+      {[{ title: 'Powiadomienia', visible: notificationsVisible, close: () => setNotificationsVisible(false) }].map(({ title, visible, close }) => (
         <Modal key={title} visible={visible} transparent animationType="fade" onRequestClose={close}>
           <View style={styles.accountOverlay}>
             <View style={styles.accountPanel}>
               <Text style={styles.accountHeading} accessibilityRole="header">{title}</Text>
-              {title === 'Twoje Konto' ? (
-                <>
-                  <Text>{currentUser?.name}</Text>
-                  <Text>{currentUser?.email}</Text>
-                  <TouchableOpacity accessibilityRole="button" onPress={() => { close(); void handleSignOut(); }}>
-                    <Text>Wyloguj się</Text>
-                  </TouchableOpacity>
-                </>
-              ) : (
                 <View style={{ gap: 10 }}>
                   <View style={styles.radarStatusBanner}>
                     <View style={{ flex: 1 }}>
@@ -1936,7 +1980,6 @@ export default function App() {
                       )}
                   </ScrollView>
                 </View>
-              )}
               <TouchableOpacity accessibilityRole="button" onPress={close}>
                 <Text style={{ color: '#047857', paddingVertical: 8 }}>Zamknij</Text>
               </TouchableOpacity>
@@ -1946,14 +1989,14 @@ export default function App() {
       ))}
       <View style={styles.rootContainer}>
         {!isDesktopWeb && <SpotlightBackground />}
-        <SafeAreaView style={[styles.container, isDesktopWeb && { backgroundColor: '#F2F4F5' }]}>
-          <StatusBar style="dark" />
+        <SafeAreaView style={[styles.container, isDesktopWeb && { backgroundColor: '#F2F4F5' },dark&&styles.containerDark]}>
+          <StatusBar style={dark?"light":"dark"} />
 
         {!isDesktopWeb && (
           <View style={styles.mobileAccountNav}>
             <TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button">
               <MaterialCommunityIcons name="account-outline" size={24} color="#047857" />
-              <Text style={styles.mobileAccountLabel}>Twoje Konto</Text>
+              <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.mobileAccountButton} onPress={() => setViewMode('saved')} accessibilityRole="button" accessibilityLabel="Zapisane">
               <MaterialCommunityIcons name="heart-outline" size={24} color="#047857" />
@@ -2072,7 +2115,7 @@ export default function App() {
             searchQuery={searchQuery}
             onSearchChange={handleSearchChange}
             onGoBackToHome={() => setViewMode('home')}
-            isDark={false}
+            isDark={dark}
             adsEnabled={adminSettings.adsEnabled}
             customBanners={adminSettings.customBanners}
             bannerIntervalSeconds={adminSettings.bannerIntervalSeconds || 4}
@@ -2080,7 +2123,7 @@ export default function App() {
         )}
 
         {/* Main Content: Home Dashboard, Map, List, Board or Saved */}
-        <View style={styles.content} {...panResponder.panHandlers}>
+        <View style={[styles.content,dark&&styles.contentDark]} {...panResponder.panHandlers}>
           {viewMode === 'home' ? (
             <WystawkaDashboard
               searchQuery={searchQuery}
@@ -2143,8 +2186,8 @@ export default function App() {
               showOnlineBadge={registeredCount !== null}
               onOpenAdmin={() => setIsAdminModalVisible(true)}
               onOpenLogin={adminSettings.accountsEnabled ? () => setIsLoginModalVisible(true) : undefined}
-              onSignOut={adminSettings.accountsEnabled ? handleSignOut : undefined}
-              isDark={false}
+              onSignOut={adminSettings.accountsEnabled ? ()=>{void handleSignOut().catch(e=>Alert.alert(e.message))} : undefined}
+              isDark={dark}
               tutorialStepIndex={tutorialStepIndex}
               onNextTutorialStep={handleNextTutorialStep}
               onDismissTutorial={handleDismissTutorial}
@@ -2160,7 +2203,7 @@ export default function App() {
               usersCount={registeredCount ?? 0}
               showOnlineBadge={registeredCount !== null}
               themeMode="light"
-              isDark={false}
+              isDark={dark}
               selectedCity={selectedCity}
               gpsCityName={gpsCityName}
               onOpenCityPicker={() => setIsCityModalVisible(true)}
@@ -2337,7 +2380,7 @@ export default function App() {
               onToggleSavePost={handleToggleSaveBoardPost}
               isRefreshing={isCloudRefreshing}
               onRefresh={handleRefreshCloud}
-              onBlockAuthor={handleAdminToggleBlockAuthor}
+              onBlockAuthor={(name,id)=>{if(id)void changeBlock(id,name,true).catch(e=>Alert.alert(e.message));else Alert.alert("Brak konta autora.")}}
             />
           ) : (
             <SavedTab
@@ -2447,7 +2490,7 @@ export default function App() {
             </LinearGradient>
           </TouchableOpacity>
 
-          <View style={styles.modernBottomBar}>
+          <View style={[styles.modernBottomBar,dark&&styles.modernBottomBarDark]}>
             {NAV_TABS.map((tab) => {
               const isActive = viewMode === tab.id;
               const badgeCount = tab.id === 'saved' ? savedItemIds.length + savedBoardPostIds.length : 0;
@@ -2555,8 +2598,9 @@ export default function App() {
           onToggleSave={() => detailItem && handleToggleSaveItem(detailItem.id)}
           currentUser={adminSettings.accountsEnabled ? currentUser : null}
           accountsEnabled={adminSettings.accountsEnabled}
+          onProfile={()=>{setProfileSource(detailItem);setDetailItem(null);router.push('/konto/profile')}}
           onOpenChat={() => handleOpenChat(detailItem)}
-          onBlockAuthor={handleAdminToggleBlockAuthor}
+          onBlockAuthor={name=>{if(detailItem?.userId)void changeBlock(detailItem.userId,name,true).catch(e=>Alert.alert(e.message));else Alert.alert("Brak konta autora.")}}
           onDeleteItem={handleAdminDeleteItem}
           onArchiveItem={handleAdminArchiveItem}
           onExtendOddam={handleExtendOddam14Days}
@@ -2596,6 +2640,7 @@ export default function App() {
 
         {/* Modal czatu sąsiedzkiego o wystawce */}
         <ItemChatModal
+          fromProfile={fromProfile}
           visible={isChatModalVisible}
           onClose={() => setIsChatModalVisible(false)}
           item={chatItem}
@@ -2670,11 +2715,11 @@ export default function App() {
         </Modal>
         </SafeAreaView>
       </View>
-    </SafeAreaProvider>
+    </DarkMode.Provider></SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   mobileAccountNav: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 12, gap: 4, zIndex: 2 },
   mobileAccountButton: { minWidth: 44, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 6 },
   mobileAccountLabel: { fontFamily: APP_FONT, color: '#065F46', fontSize: 13 },

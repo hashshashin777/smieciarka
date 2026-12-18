@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
 import {
   View,
@@ -99,7 +100,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
   showAuthControls = true,
   onOpenLogin,
   onSignOut,
-  isDark: _isDark = false,
+  isDark = false,
   tutorialStepIndex = null,
   onNextTutorialStep,
   onDismissTutorial,
@@ -114,8 +115,9 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
   showOnlineBadge = true,
   onOpenAdmin,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   // Pulpit jest zawsze w jasnym motywie (Light Mode)
-  const isDark = false;
+
   const scrollRef = React.useRef<React.ElementRef<typeof ScrollView>>(null);
 
   // Rotacja banerów na pulpicie mobilnym (co 3 sekundy)
@@ -858,7 +860,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: 'transparent',
