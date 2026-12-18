@@ -1,3 +1,4 @@
+import { AccountAvatar } from './AccountAvatar';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
@@ -62,6 +63,7 @@ interface DesktopWebLayoutProps {
   onStillThere: (itemId: string) => void;
   onTakeItem: (item: PostItem) => void;
   currentUser: UserProfile | null;
+  avatarUri?: string | null;
   onOpenAuth: () => void;
   onOpenNotifications: () => void;
   onOpenConversation: (conversation: ItemConversation) => void;
@@ -102,6 +104,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   onStillThere,
   onTakeItem,
   currentUser,
+  avatarUri,
   onOpenAuth,
   onOpenNotifications,
   onOpenConversation,
@@ -469,8 +472,8 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 <Text style={styles.addCtaButtonText}>Dodaj ogłoszenie</Text>
               </Pressable>
               <View style={styles.accountDivider} />
-              <TouchableOpacity style={styles.navLink} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Twoje konto">
-                <MaterialCommunityIcons name="account-edit-outline" size={24} color="#FFFFFF" />
+              <TouchableOpacity style={styles.navLink} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
+                <AccountAvatar uri={avatarUri} desktop color="#FFFFFF" />
                 <Text style={styles.navLinkText}>Moje konto</Text>
               </TouchableOpacity>
             </View>

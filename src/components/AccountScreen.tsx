@@ -45,6 +45,7 @@ type Context = {
   open: (item: PostItem) => void;
   chat: (item: PostItem) => void;
   rename: (name: string) => void;
+  onAvatarSaved: (id: string, uri: string | null) => void;
 };
 export const AccountContext = createContext<Context | null>(null);
 const sections = {
@@ -189,6 +190,7 @@ function Panel({ page, ctx }: { page: Section; ctx: Context }) {
       throw Error("Nie udało się zapisać profilu. Sprawdź dane i połączenie.");
     setProfile((p) => ({ ...p, ...change }));
     if (change.display_name) ctx.rename(change.display_name);
+    if (change.avatar !== undefined) ctx.onAvatarSaved(user.id, change.avatar);
     setInfo("Zapisano zmiany.");
   }
   async function submit() {
