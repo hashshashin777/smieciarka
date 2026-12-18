@@ -20,12 +20,12 @@ export function AccountAvatar({ uri, desktop, color }: Props) {
       accessible={false}
       source={{ uri }}
       resizeMode="cover"
-      style={[styles.avatar, { borderColor: color }]}
+      style={styles.avatar}
       onError={() => setFailedUri(uri)}
     />
   );
 }
 
 const styles = StyleSheet.create({
-  avatar: { width: 32, height: 32, borderRadius: 16, borderWidth: 1 },
+  avatar: { width: 36, height: 36, borderRadius: 18, borderWidth: 3, borderColor: '#FFFFFF' },
 });
