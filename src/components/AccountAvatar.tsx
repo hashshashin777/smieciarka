@@ -27,5 +27,5 @@ export function AccountAvatar({ uri, desktop, color }: Props) {
 }
 
 const styles = StyleSheet.create({
-  avatar: { width: 36, height: 36, borderRadius: 18, borderWidth: 3, borderColor: '#FFFFFF' },
+  avatar: { width: 36, height: 36, borderRadius: 18, borderWidth: 3, borderColor: '#BEC3C7' },
 });
