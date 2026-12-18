@@ -8,6 +8,7 @@ jest.mock('react', () => ({
   useState: jest.fn((initial: unknown) => [initial, jest.fn()]),
   useRef: (initial: unknown) => ({ current: initial }),
   useEffect: jest.fn(),
+  useContext: () => false,
 }));
 
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: 'MaterialCommunityIcons' }));

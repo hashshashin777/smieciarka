@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useEffect, useState } from 'react';
 import {
   View,
@@ -31,6 +32,7 @@ interface ItemDetailModalProps {
   onToggleSave?: () => void;
   currentUser?: UserProfile | null;
   accountsEnabled?: boolean;
+  onProfile?: () => void;
   onOpenChat?: () => void;
   onReportItem?: (item: PostItem, reason: string) => void;
   onBlockAuthor?: (authorName: string) => void;
@@ -50,6 +52,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onToggleSave,
   currentUser,
   accountsEnabled = true,
+  onProfile,
   onOpenChat,
   onReportItem,
   onBlockAuthor,
@@ -57,6 +60,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onArchiveItem,
   onExtendOddam,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isVoting, setIsVoting] = useState(false);
   const [failedPhotos, setFailedPhotos] = useState<Record<string, boolean>>({});
@@ -173,7 +177,6 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
           onPress: () => {
             if (onBlockAuthor && item.authorName) {
               onBlockAuthor(item.authorName);
-              Alert.alert('Zablokowano', `Użytkownik ${item.authorName} został zablokowany. Jego ogłoszenia nie będą się już wyświetlać.`);
               onClose();
             } else {
               Alert.alert('Zablokowano', 'Użytkownik został zablokowany.');
@@ -401,11 +404,12 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
             <Text style={styles.descriptionText}>{item.description}</Text>
 
             {/* Author info */}
-            {item.authorName && (
-              <View style={styles.authorCard}>
+            {(item.authorName || item.userId) && (
+              <TouchableOpacity disabled={!item.userId} onPress={onProfile} accessibilityRole="button" style={styles.authorCard}>
                 <MaterialCommunityIcons name="account-circle-outline" size={20} color={THEME.textMuted} />
-                <Text style={styles.authorText}>Wystawione przez: <Text style={{ fontWeight: '700' }}>{item.authorName}</Text></Text>
-              </View>
+                <Text style={styles.authorText}>Wystawione przez: <Text style={{ fontWeight: '700' }}>{item.authorName || 'Sąsiad'}</Text></Text>
+                {item.userId && <MaterialCommunityIcons name="chevron-right" size={22} color="#065F46"/>}
+              </TouchableOpacity>
             )}
 
             {/* Specyficzne szczegóły odbioru dla "Oddam za darmo" (AUDIT-P1-04) */}
@@ -655,7 +659,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',

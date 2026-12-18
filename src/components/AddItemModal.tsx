@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import { geocodePickupAddress } from '../services/pickupGeocoding';
 import { publicListingLocation } from '../utils/publicListingLocation';
 import React, { useState } from 'react';
@@ -41,6 +42,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   autoExpireHours,
   autoExpireOddamDays,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   const [type, setType] = useState<ItemType>('wystawka');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -751,7 +753,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',

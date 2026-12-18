@@ -12,8 +12,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "fun.wystawka.app",
       "infoPlist": {
-        "NSCameraUsageDescription": "Aplikacja Wystawka potrzebuje dostępu do aparatu, aby zrobić zdjęcie wystawki lub oddawanego przedmiotu.",
-        "NSPhotoLibraryUsageDescription": "Aplikacja Wystawka potrzebuje dostępu do galerii, aby dodać zdjęcie przedmiotu.",
+        "NSCameraUsageDescription": "Aplikacja Wystawka potrzebuje dostępu do aparatu, aby zrobić zdjęcie wystawki lub zdjęcie profilowe lub oddawanego przedmiotu.",
+        "NSPhotoLibraryUsageDescription": "Aplikacja Wystawka potrzebuje dostępu do galerii, aby dodać zdjęcie przedmiotu lub zdjęcie profilowe.",
         "NSLocationWhenInUseUsageDescription": "Aplikacja Wystawka potrzebuje Twojej lokalizacji, aby pokazać wystawki w Twojej okolicy oraz oznaczyć lokalizację dodawanego przedmiotu."
       }
     },
@@ -54,6 +54,7 @@
       ]
     },
     "plugins": [
+      "expo-router",
       "expo-font",
       "expo-web-browser",
       "expo-secure-store",

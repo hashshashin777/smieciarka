@@ -750,6 +750,7 @@ export const StorageCache = {
   async clearAllUserData(): Promise<void> {
     try {
       await AsyncStorage.multiRemove([
+        KEYS.NOTIFICATIONS_LOG,
         KEYS.ITEMS_CACHE,
         KEYS.BOARD_POSTS_CACHE,
         KEYS.SAVED_IDS,

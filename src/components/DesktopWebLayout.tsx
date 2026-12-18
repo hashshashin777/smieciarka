@@ -1,3 +1,4 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
@@ -121,6 +122,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   onSelectNeighborhoodScope,
   onToggleAlerts,
 }) => {
+  const styles=useThemeStyles(baseStyles);
   // Strona główna domyślnie otwiera się z widokiem mapy zgodnie z ustaleniami
   const [activeTab, setActiveTab] = useState<DesktopTab>('map');
   const [localSearch, setLocalSearch] = useState(searchQuery);
@@ -469,7 +471,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
               <View style={styles.accountDivider} />
               <TouchableOpacity style={styles.navLink} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Twoje konto">
                 <MaterialCommunityIcons name="account-edit-outline" size={24} color="#FFFFFF" />
-                <Text style={styles.navLinkText}>Twoje Konto</Text>
+                <Text style={styles.navLinkText}>Moje konto</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1633,7 +1635,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   pageContainer: {
     flex: 1,
     backgroundColor: '#F8FAFC',

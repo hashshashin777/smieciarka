@@ -406,12 +406,9 @@ export const AuthService = {
   },
 
   async signOut(): Promise<void> {
-    try {
-      if (supabase) {
-        await supabase.auth.signOut();
-      }
-    } catch {
-      // Continue clearing local session
+    if (supabase) {
+      const {error}=await supabase.auth.signOut({scope:'local'});
+      if(error)throw Error('Nie udało się wylogować. Sprawdź połączenie i spróbuj ponownie.');
     }
     try {
       await AsyncStorage.removeItem(KEYS.USER_PROFILE);

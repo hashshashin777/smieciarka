@@ -71,6 +71,7 @@ export interface CategoryMeta {
 export type BoardTag = 'szukam' | 'oddam' | 'pomoc' | 'info' | 'inne';
 
 export interface BoardPost {
+  userId?: string;
   id: string;
   title: string;
   content: string;
@@ -186,7 +187,7 @@ export interface AdminGlobalMetrics {
 
 export interface ItemConversation {
   id: string;
-  itemId: string;
+  itemId: string | null;
   itemTitle: string;
   ownerId: string;
   ownerName: string;
@@ -197,7 +198,9 @@ export interface ItemConversation {
 
 export interface ItemMessage {
   id: string;
-  itemId: string;
+  itemId: string | null;
+  listingTitle?: string;
+  listingPhoto?: string;
   conversationId: string;
   senderId: string;
   senderName: string;

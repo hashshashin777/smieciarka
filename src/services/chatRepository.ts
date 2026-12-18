@@ -5,7 +5,7 @@ import { supabase } from './supabase';
 
 const LEGACY_CHAT_PREFIX = 'smieciarka_chat_v2_';
 const CONVERSATION_COLUMNS = 'id,item_id,item_title,owner_id,owner_name,requester_id,requester_name,created_at';
-const MESSAGE_COLUMNS = 'id,item_id,conversation_id,sender_id,sender_name,sender_provider,text,created_at';
+const MESSAGE_COLUMNS = 'id,item_id,listing_title,listing_photo,conversation_id,sender_id,sender_name,sender_provider,text,created_at';
 let subscriptionId = 0;
 
 interface CloudConversation {
@@ -20,6 +20,8 @@ interface CloudConversation {
 }
 
 interface CloudMessage {
+  listing_title?: string;
+  listing_photo?: string;
   id: string;
   item_id: string;
   conversation_id: string;
@@ -50,6 +52,8 @@ function mapMessage(row: CloudMessage): ItemMessage {
     id: row.id,
     itemId: row.item_id,
     conversationId: row.conversation_id,
+    listingTitle: row.listing_title,
+    listingPhoto: row.listing_photo,
     senderId: row.sender_id,
     senderName: row.sender_name,
     senderProvider: row.sender_provider,
@@ -73,7 +77,12 @@ export const ChatRepository = {
     const client = await chatClient(userId);
     if (!client.ok) return client;
     const query = client.data.from('item_conversations').select(CONVERSATION_COLUMNS);
-    if (itemId) query.eq('item_id', itemId);
+    if (itemId) {
+      const links = await client.data.from('item_messages').select('conversation_id').eq('item_id', itemId);
+      if (links.error) return fail('NETWORK', 'Nie udało się pobrać rozmów.', links.error);
+      if (!links.data.length) return ok([]);
+      query.in('id', [...new Set(links.data.map(row => row.conversation_id))]);
+    }
     const { data, error } = await query.order('created_at', { ascending: false });
     if (error) return fail('NETWORK', 'Nie udało się wczytać rozmów.', error);
     return ok((data ?? []).map(mapConversation));
@@ -91,7 +100,9 @@ export const ChatRepository = {
       query.eq('id', target.conversationId);
     } else {
       if (!ownerId) return fail('VALIDATION', 'To ogłoszenie nie obsługuje prywatnego czatu.');
-      query.eq('item_id', target.itemId).eq('requester_id', userId).eq('owner_id', ownerId);
+      if (!/^[a-f0-9-]{36}$/i.test(ownerId)) return fail('VALIDATION', 'Brak konta autora.');
+      query.or('and(owner_id.eq.' + ownerId + ',requester_id.eq.' + userId +
+        '),and(owner_id.eq.' + userId + ',requester_id.eq.' + ownerId + ')');
     }
     const { data, error } = await query.maybeSingle();
     if (error) return fail('NETWORK', 'Nie udało się wczytać rozmowy.', error);
@@ -116,7 +127,9 @@ export const ChatRepository = {
     userId: string,
     target: ChatTarget,
     messageId: string,
-    text: string
+    text: string,
+    peer?: string,
+    attach = false
   ): Promise<AppResult<ItemMessage>> {
     const trimmed = text.trim();
     if (!trimmed || trimmed.length > 1000) {
@@ -124,7 +137,9 @@ export const ChatRepository = {
     }
     const client = await chatClient(userId);
     if (!client.ok) return client;
-    const { data, error } = await client.data.rpc('send_private_item_message', {
+    const { data, error } = await client.data.rpc('send_member_message', {
+      p_peer: peer ?? null,
+      p_attach: attach,
       p_message_id: messageId,
       p_text: trimmed,
       ...('conversationId' in target

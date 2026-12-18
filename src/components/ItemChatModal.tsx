@@ -1,7 +1,8 @@
+import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
+  FlatList, Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -16,9 +17,11 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Crypto from 'expo-crypto';
 import { ItemConversation, ItemMessage, PostItem, UserProfile } from '../types';
 import { ChatRepository, ChatTarget } from '../services/chatRepository';
+import { PickupAction } from './PickupAction';
 import { ChatInbox } from './ChatInbox';
 
 interface ItemChatModalProps {
+  fromProfile?: boolean;
   visible: boolean;
   onClose: () => void;
   item: PostItem | null;
@@ -27,6 +30,7 @@ interface ItemChatModalProps {
 }
 
 function ChatHeader({ title, subtitle, onBack }: { title: string; subtitle?: string; onBack: () => void }) {
+  const styles=useThemeStyles(baseStyles);
   return (
     <View style={styles.header}>
       <Pressable onPress={onBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Wróć">
@@ -41,16 +45,19 @@ function ChatHeader({ title, subtitle, onBack }: { title: string; subtitle?: str
 }
 
 interface ThreadProps {
+  fromProfile?: boolean;
   userId: string;
   item: PostItem | null;
   initialId: string | null;
   onBack: () => void;
 }
 
-function PrivateThread({ userId, item, initialId, onBack }: ThreadProps) {
+function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadProps) {
+  const styles=useThemeStyles(baseStyles);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [conversation, setConversation] = useState<ItemConversation | null>(null);
   const [messages, setMessages] = useState<ItemMessage[]>([]);
+  const [attach, setAttach] = useState(Boolean(item && !fromProfile));
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -108,7 +115,7 @@ function PrivateThread({ userId, item, initialId, onBack }: ThreadProps) {
 
   async function send() {
     const text = draft.trim();
-    const target: ChatTarget | null = activeId ? { conversationId: activeId } : itemId ? { itemId } : null;
+    const target: ChatTarget | null = itemId && (attach || !activeId) ? { itemId } : activeId ? { conversationId: activeId } : null;
     if (!text || loading || loadError || sendingRef.current || !target) return;
     sendingRef.current = true;
     setSending(true);
@@ -117,12 +124,13 @@ function PrivateThread({ userId, item, initialId, onBack }: ThreadProps) {
       const pending = pendingRef.current;
       const id = pending?.text === text ? pending.id : Crypto.randomUUID();
       pendingRef.current = { id, text };
-      const result = await ChatRepository.sendMessage(userId, target, id, text);
+      const result = await ChatRepository.sendMessage(userId, target, id, text, ownerId, attach);
       if (!result.ok) {
         setSendError(result.error.message);
         return;
       }
       pendingRef.current = null;
+      setAttach(false);
       setActiveId(result.data.conversationId);
       setMessages((previous) =>
         previous.some((message) => message.id === result.data.id) ? previous : [...previous, result.data]
@@ -144,8 +152,8 @@ function PrivateThread({ userId, item, initialId, onBack }: ThreadProps) {
   return (
     <>
       <ChatHeader
-        title={conversation?.itemTitle ?? item?.title ?? 'Prywatna rozmowa'}
-        subtitle={otherName}
+        title={otherName ?? 'Prywatna rozmowa'}
+        subtitle={attach ? item?.title : undefined}
         onBack={onBack}
       />
       <FlatList
@@ -165,6 +173,11 @@ function PrivateThread({ userId, item, initialId, onBack }: ThreadProps) {
           return (
             <View style={[styles.bubble, mine && styles.ownBubble]}>
               <Text style={styles.sender}>{mine ? 'Ty' : message.senderName}</Text>
+              {message.listingTitle && <View style={{flexDirection:'row',alignItems:'center',gap:8,marginVertical:6}}>
+                {message.listingPhoto?.startsWith('https://') && <Image source={{uri:message.listingPhoto}} style={{width:48,height:48,borderRadius:8}}/>}
+                <Text style={[styles.message,{flexShrink:1,fontWeight:'700'}]}>{message.listingTitle}</Text>
+              </View>}
+              {message.itemId && message.listingTitle && <PickupAction id={message.itemId} sender={message.senderId} mine={mine}/>}
               <Text style={styles.message}>{message.text}</Text>
             </View>
           );
@@ -200,12 +213,14 @@ function PrivateThread({ userId, item, initialId, onBack }: ThreadProps) {
   );
 }
 
-function ChatPanel({ item, conversationId, userId, onClose }: Omit<ItemChatModalProps, 'visible' | 'currentUser'> & { userId: string }) {
+function ChatPanel({ fromProfile, item, conversationId, userId, onClose }: Omit<ItemChatModalProps, 'visible' | 'currentUser'> & { userId: string }) {
+  const styles=useThemeStyles(baseStyles);
   const [selection, setSelection] = useState(conversationId);
   const canStart = Boolean(item?.userId && item.userId !== userId);
   if (selection || canStart) {
     return (
       <PrivateThread
+        fromProfile={fromProfile}
         key={selection ?? item?.id}
         userId={userId}
         item={selection ? null : item}
@@ -226,13 +241,15 @@ function ChatPanel({ item, conversationId, userId, onClose }: Omit<ItemChatModal
   );
 }
 
-export function ItemChatModal({ visible, onClose, item, conversationId, currentUser }: ItemChatModalProps) {
+export function ItemChatModal({ fromProfile, visible, onClose, item, conversationId, currentUser }: ItemChatModalProps) {
+  const styles=useThemeStyles(baseStyles);
   if (!visible || !currentUser) return null;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView style={styles.panel} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ChatPanel
+            fromProfile={fromProfile}
             key={currentUser.id + ':' + (conversationId ?? item?.id ?? 'inbox')}
             item={item}
             conversationId={conversationId}
@@ -245,7 +262,7 @@ export function ItemChatModal({ visible, onClose, item, conversationId, currentU
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F8FAFC' },
   panel: { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center', backgroundColor: '#FFFFFF' },
   header: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 10, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
