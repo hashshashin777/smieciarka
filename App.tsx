@@ -1,6 +1,7 @@
 import { DarkMode, themed } from './src/hooks/useThemeStyles';
 import { router, Slot } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AccountAvatar } from './src/components/AccountAvatar';
 import { AccountContext } from './src/components/AccountScreen';
 import { useFonts } from 'expo-font';
 import { Montserrat_400Regular } from '@expo-google-fonts/montserrat';
@@ -277,17 +278,24 @@ export default function App() {
   const [blocks,setBlocks]=useState<{target:string;label:string}[]>([]);
   useEffect(()=>{void AsyncStorage.getItem('appearance').then(v=>setDark(v==='dark')).catch(()=>{});},[]);
   const memberId=currentUser?.id;
+  const [profilePhoto, setProfilePhoto] = useState<{ id: string; uri: string | null }>();
+  const avatarUri = profilePhoto && profilePhoto.id === memberId ? profilePhoto.uri : null;
   useEffect(()=>{
     let live=true;
     setBlocks([]);
     setPublicName(undefined);
+    setProfilePhoto(undefined);
     if(memberId&&supabase){
       void supabase.from('member_blocks').select('target,label').eq('actor',memberId).then(({data,error})=>{
         if(!live)return;
         if(error)Alert.alert('Nie udało się odczytać blokad.');
         else setBlocks(data);
       });
-      void supabase.from('member_profiles').select('display_name').eq('id',memberId).maybeSingle().then(({data})=>{
+      void supabase.from('member_profiles').select('display_name,avatar').eq('id',memberId).maybeSingle().then(({data})=>{
+        if (live && data) {
+          // A photo saved while this request was pending takes precedence.
+          setProfilePhoto(saved => saved ?? { id: memberId, uri: data.avatar });
+        }
         if(live&&data?.display_name){setPublicName(data.display_name);setCurrentUser(u=>u&&({...u,name:data.display_name}));}
       });
     }
@@ -1872,6 +1880,9 @@ export default function App() {
         user:currentUser, visibleItem:isItemVisible,source:profileSource,dark,enabled:adminSettings.accountsEnabled,
         blocks,changeBlock,signOut:handleSignOut,
         theme:async value=>{await AsyncStorage.setItem('appearance',value?'dark':'light');setDark(value)},
+        onAvatarSaved: (id, uri) => {
+          if (currentUserRef.current?.id === id) setProfilePhoto({ id, uri });
+        },
         rename:name=>{setPublicName(name);setCurrentUser(u=>u&&({...u,name}))},
         notifications:()=>{router.replace('/');setIsNeighborhoodModalVisible(true)},
         open:item=>{router.replace('/');setDetailItem(item)},
@@ -1994,8 +2005,8 @@ export default function App() {
 
         {!isDesktopWeb && (
           <View style={styles.mobileAccountNav}>
-            <TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button">
-              <MaterialCommunityIcons name="account-outline" size={24} color="#047857" />
+            <TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
+              <AccountAvatar uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
               <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.mobileAccountButton} onPress={() => setViewMode('saved')} accessibilityRole="button" accessibilityLabel="Zapisane">
@@ -2032,6 +2043,7 @@ export default function App() {
             onStillThere={(itemId) => handleVoteStillThere(itemId)}
             onTakeItem={(item) => handleVoteTaken(item.id)}
             currentUser={currentUser}
+            avatarUri={avatarUri}
             onOpenAuth={openAccount}
             onOpenNotifications={openNotificationsModal}
             onOpenConversation={(conversation) => openChatConversation(conversation.id)}
