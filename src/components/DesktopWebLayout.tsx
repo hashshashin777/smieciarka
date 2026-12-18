@@ -1,3 +1,4 @@
+import { ListingsMenu } from './ListingsMenu';
 import { AccountAvatar } from './AccountAvatar';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
@@ -12,6 +13,7 @@ import {
   ScrollView,
   Platform,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -127,6 +129,9 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
 }) => {
   const styles=useThemeStyles(baseStyles);
   // Strona główna domyślnie otwiera się z widokiem mapy zgodnie z ustaleniami
+  const results = React.useRef<HTMLElement>(null);
+  const compact = useWindowDimensions().width < 1020;
+  const linkStyle = compact ? [styles.navLink, { paddingHorizontal: 7 }] : styles.navLink;
   const [activeTab, setActiveTab] = useState<DesktopTab>('map');
   const [localSearch, setLocalSearch] = useState(searchQuery);
 
@@ -303,7 +308,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
       {/* 1. TOP NAVBAR (Głęboki szmaragd z efektem Glassmorphism) */}
       <header style={{ width: '100%', position: 'sticky', top: 0, zIndex: 100 } as any}>
         <View style={styles.topNavbar}>
-          <View style={styles.topNavbarInner}>
+          <View style={[styles.topNavbarInner, compact && { paddingHorizontal: 8 }]}>
             {/* Logo */}
             <TouchableOpacity
               style={styles.logoContainer}
@@ -319,94 +324,16 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
             >
               <Image
                 source={require('../assets/web_logo.webp')}
-                style={styles.webLogoImage}
+                style={[styles.webLogoImage, compact && { width: 72 }]}
                 resizeMode="contain"
               />
             </TouchableOpacity>
 
             {/* Right Action Menu */}
-            <View style={styles.topNavActions}>
-              {/* Ogłoszenia */}
-              <TouchableOpacity
-                style={[
-                  styles.navLink,
-                  (activeTab === 'all' || activeTab === 'wystawka' || activeTab === 'oddam') &&
-                    styles.navLinkActive,
-                ]}
-                onPress={() => handleTabChange('all')}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Przejdź do ogłoszeń"
-              >
-                <MaterialCommunityIcons
-                  name="format-list-bulleted"
-                  size={24}
-                  color={
-                    activeTab === 'all' || activeTab === 'wystawka' || activeTab === 'oddam'
-                      ? '#102B25'
-                      : '#FFFFFF'
-                  }
-                />
-                <Text
-                  style={[
-                    styles.navLinkText,
-                    (activeTab === 'all' || activeTab === 'wystawka' || activeTab === 'oddam') &&
-                      styles.navLinkTextActive,
-                  ]}
-                >
-                  Ogłoszenia
-                </Text>
-              </TouchableOpacity>
-
-              {/* Widok mapy */}
-              <TouchableOpacity
-                style={[styles.navLink, activeTab === 'map' && styles.navLinkActive]}
-                onPress={() => handleTabChange('map')}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Przejdź do widoku mapy"
-              >
-                <MaterialCommunityIcons
-                  name="map-outline"
-                  size={24}
-                  color={activeTab === 'map' ? '#102B25' : '#FFFFFF'}
-                />
-                <Text
-                  style={[
-                    styles.navLinkText,
-                    activeTab === 'map' && styles.navLinkTextActive,
-                  ]}
-                >
-                  Widok mapy
-                </Text>
-              </TouchableOpacity>
-
-              {/* Tablica sąsiedzka */}
-              <TouchableOpacity
-                style={[styles.navLink, activeTab === 'board' && styles.navLinkActive]}
-                onPress={() => handleTabChange('board')}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Przejdź do tablicy sąsiedzkiej"
-              >
-                <MaterialCommunityIcons
-                  name="bulletin-board"
-                  size={24}
-                  color={activeTab === 'board' ? '#102B25' : '#FFFFFF'}
-                />
-                <Text
-                  style={[
-                    styles.navLinkText,
-                    activeTab === 'board' && styles.navLinkTextActive,
-                  ]}
-                >
-                  Tablica sąsiedzka
-                </Text>
-              </TouchableOpacity>
-
+            <View style={[styles.topNavActions, compact && { gap: 2 }]}>
               {/* Czat */}
               <TouchableOpacity
-                style={[styles.navLink, activeTab === 'chat' && styles.navLinkActive]}
+                style={[linkStyle, activeTab === 'chat' && styles.navLinkActive]}
                 onPress={() => handleTabChange('chat')}
                 activeOpacity={0.8}
                 accessibilityRole="button"
@@ -421,7 +348,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
 
               {/* Zapisane */}
               <TouchableOpacity
-                style={[styles.navLink, activeTab === 'saved' && styles.navLinkActive]}
+                style={[linkStyle, activeTab === 'saved' && styles.navLinkActive]}
                 onPress={() => handleTabChange('saved')}
                 activeOpacity={0.8}
                 accessibilityRole="button"
@@ -440,28 +367,38 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 />
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.navLink} onPress={onOpenNotifications} accessibilityRole="button" accessibilityLabel="Powiadomienia">
-                <MaterialCommunityIcons name="bell-outline" size={24} color="#FFFFFF" />
-              </TouchableOpacity>
-
               {/* Admin Pill (dla roli admin) */}
               {currentUser?.role === 'admin' && (
                 <TouchableOpacity
-                  style={[styles.navLink, styles.adminPill]}
+                  style={[linkStyle, styles.adminPill]}
                   onPress={onOpenAdmin}
                   activeOpacity={0.8}
                   accessibilityRole="button"
                   accessibilityLabel="Panel Administratora"
                 >
                   <MaterialCommunityIcons name="shield-crown-outline" size={21.6} color="#FBBF24" />
-                  <Text style={[styles.navLinkText, { color: '#FBBF24', fontWeight: '700' }]}>Admin</Text>
+                  {!compact && <Text style={[styles.navLinkText, { color: '#FBBF24', fontWeight: '700' }]}>Admin</Text>}
                 </TouchableOpacity>
               )}
+
+              <TouchableOpacity style={linkStyle} onPress={onOpenNotifications} accessibilityRole="button" accessibilityLabel="Powiadomienia">
+                <MaterialCommunityIcons name="bell-outline" size={24} color="#FFFFFF" />
+              </TouchableOpacity>
+
+              <ListingsMenu
+                activeTab={activeTab}
+                onSelect={tab => {
+                  handleTabChange(tab);
+                  results.current?.focus({ preventScroll: true });
+                  results.current?.scrollIntoView({ block: 'start' });
+                }}
+              />
 
               {/* Przycisk akcji CTA "Dodaj ogłoszenie" */}
               <Pressable
                 style={(state: any) => [
                   styles.addCtaButton,
+                  compact && { paddingHorizontal: 10 },
                   (state.hovered || state.pressed) && styles.addCtaButtonHovered,
                 ]}
                 onPress={onOpenAddModal}
@@ -472,7 +409,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 <Text style={styles.addCtaButtonText}>Dodaj ogłoszenie</Text>
               </Pressable>
               <View style={styles.accountDivider} />
-              <TouchableOpacity style={styles.navLink} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
+              <TouchableOpacity style={linkStyle} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
                 <Text style={styles.navLinkText}>Moje konto</Text>
                 <AccountAvatar uri={avatarUri} desktop color="#FFFFFF" />
               </TouchableOpacity>
@@ -1012,7 +949,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
       </section>
 
       {/* 4. GŁÓWNY KONTENER TREŚCI (MAPA / OGŁOSZENIA / TABLICA / ZAPISANE) */}
-      <main style={{ width: '100%', display: 'flex', justifyContent: 'center' } as any}>
+      <main ref={results} tabIndex={-1} style={{ scrollMarginTop: 82, width: '100%', display: 'flex', justifyContent: 'center' } as any}>
         <View style={styles.mainContentWrapper}>
           {/* Pasek podzakładek (Wszystkie, Wystawki, Do oddania, Tablica, Mapa) */}
           <View style={styles.tabsNavRow}>
