@@ -1,3 +1,4 @@
+import { useSettings } from '../hooks/useGlobalSettings';
 import React, { useEffect, useRef, useMemo } from 'react';
 import { View, StyleSheet, Platform } from 'react-native';
 import { PostItem } from '../types';
@@ -27,6 +28,7 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
   isDark = false,
   style,
 }) => {
+  const {clusterPins} = useSettings();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   // Serializacja danych ogłoszeń do lekkiej postaci
@@ -280,9 +282,28 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
       \`;
     }
 
-    const markersMap = {};
+    const layer = L.layerGroup().addTo(map);
+    function drawPins() {
+      layer.clearLayers();
+      const groups = new Map();
+      for (const item of items) {
+        const p = map.project([item.lat, item.lng]);
+        const key = ${clusterPins} && map.getZoom()<16 && item.id!==selectedId
+          ? Math.floor(p.x/55)+':'+Math.floor(p.y/55) : 'item'+item.id;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+      }
+      groups.forEach(group => {
+        if (group.length > 1) {
+          const center = L.latLngBounds(group.map(i=>[i.lat,i.lng])).getCenter();
+          const icon = L.divIcon({className:'custom-leaflet-icon',iconSize:[36,36],
+            html:'<div style="background:#00694e;color:white;border:2px solid white;text-align:center;border-radius:50%;font:bold 15px/32px sans-serif">'+group.length+'</div>'});
+          L.marker(center,{icon}).addTo(layer).on('click',()=>map.setView(center,map.getZoom()+2));
+          return;
+        }
+        const item = group[0];
 
-    items.forEach(item => {
+
       const isSelected = selectedId && item.id === selectedId;
       const customIcon = L.divIcon({
         className: 'custom-leaflet-icon',
@@ -292,8 +313,7 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
         popupAnchor: [0, -42]
       });
 
-      const marker = L.marker([item.lat, item.lng], { icon: customIcon }).addTo(map);
-      markersMap[item.id] = marker;
+      const marker = L.marker([item.lat, item.lng], { icon: customIcon }).addTo(layer);
 
       // Zawartość okna podręcznego
       const isWystawka = item.type === 'wystawka';
@@ -319,6 +339,10 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
         window.parent.postMessage({ type: 'SELECT_PIN', id: item.id }, '*');
       });
     });
+
+    }
+    drawPins();
+    map.on('zoomend',drawPins);
 
     // Pinezka lokalizacji użytkownika GPS
     if (userPos && typeof userPos.lat === 'number' && typeof userPos.lng === 'number') {
@@ -348,7 +372,7 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
   </script>
 </body>
 </html>`;
-  }, [serializedItems, userCoords, centerLat, centerLng, zoom, selectedItem]);
+  }, [clusterPins, serializedItems, userCoords, centerLat, centerLng, zoom, selectedItem]);
 
   return (
     <View style={[styles.container, style]}>

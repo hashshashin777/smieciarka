@@ -1,3 +1,4 @@
+import { distanceInMeters } from '../utils/availability';
 import { useSettings } from '../hooks/useGlobalSettings';
 import { listingProblem } from '../utils/listingRules';
 import { durationOptions } from '../utils/timeSettings';
@@ -298,6 +299,20 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       return;
     }
 
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') throw Error();
+      const {coords: here} = await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.High});
+      if (distanceInMeters(here, {latitude:finalLat, longitude:finalLng}) > cfg.publishKm * 1000) {
+        setProblem('Miejsce jest dalej niż '+cfg.publishKm+' km. Wybierz bliższy adres lub pobierz ponownie GPS.');
+        setIsSubmitting(false);
+        return;
+      }
+    } catch {
+      setProblem('Do sprawdzenia odległości potrzebujemy bieżącej lokalizacji. Włącz dostęp do GPS i spróbuj ponownie.');
+      setIsSubmitting(false);
+      return;
+    }
     const created = Date.now();
     const newItem: PostItem = {
       id: `post-${Date.now()}`,

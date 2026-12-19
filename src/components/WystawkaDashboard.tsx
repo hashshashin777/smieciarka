@@ -1,3 +1,4 @@
+import { useSettings } from '../hooks/useGlobalSettings';
 import {AvailabilityBadge} from './AvailabilityBadge';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
@@ -118,6 +119,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
   showOnlineBadge = true,
   onOpenAdmin,
 }) => {
+  const cfg = useSettings();
   const styles=useThemeStyles(baseStyles);
   // Pulpit jest zawsze w jasnym motywie (Light Mode)
 
@@ -818,7 +820,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
                 <AvailabilityBadge item={item}/>
                 <Text style={styles.recentItemSub} numberOfLines={1}>
                   {item.location.address || 'Sprawdź odległość'}
-                  {distance ? ` • ${distance.formatted}` : ''}
+                  {cfg.showDistance && distance ? ` • ${distance.formatted}` : ''}
                 </Text>
               </View>
               <View style={styles.playArrowCircle}>

@@ -397,7 +397,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                     : publicPickupAddress || 'Przybliżony obszar odbioru'}
                 </Text>
                 <Text style={styles.locationSub}>
-                  {distance ? `${distance.formatted} • ` : ''}
+                  {globalConfig.showDistance && distance ? `${distance.formatted} • ` : ''}
                   {isWystawka
                     ? 'Dokładny punkt na chodniku'
                     : publicPickupAddress

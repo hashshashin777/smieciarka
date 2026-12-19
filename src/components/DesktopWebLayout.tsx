@@ -1343,7 +1343,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                           {/* Etykieta ceny i odległość */}
                           <View style={styles.cardPriceRow}>
                             <Text style={styles.cardPriceText}>ZA DARMO</Text>
-                            {distance && (
+                            {adminSettings.showDistance === 1 && distance && (
                               <Text style={styles.cardDistanceText}>📍 {distance}</Text>
                             )}
                           </View>

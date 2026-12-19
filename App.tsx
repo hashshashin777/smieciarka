@@ -240,7 +240,7 @@ export default function App() {
 
   // Zaawansowane filtry i sortowanie (Moduł E)
   const [sortMode, setSortMode] = useState<'nearest' | 'newest'>('nearest');
-  const [maxDistanceKm, setMaxDistanceKm] = useState<number>(0);
+  const [chosenDistance, setMaxDistanceKm] = useState<number | null>(null);
 
   // Profil Ekologiczny Zero-Waste (Moduł D)
   const [ecoStats, setEcoStats] = useState<EcoStats>({
@@ -251,7 +251,7 @@ export default function App() {
   const [streakDays, setStreakDays] = useState<number>(3);
 
   // Mój Rewir & Geofencing (Moduł B)
-  const [neighborhoodSettings, setNeighborhoodSettings] = useState<NeighborhoodSettings>({
+  const [storedArea, saveArea] = useState<NeighborhoodSettings>({
     radiusKm: 2,
     scope: 'radius',
     alertsEnabled: true,
@@ -274,6 +274,11 @@ export default function App() {
   const [chatItem, setChatItem] = useState<PostItem | null>(null);
   const [chatConversationId, setChatConversationId] = useState<string | null>(null);
 
+  const config = useGlobalSettings(currentUser?.id);
+  const maxDistanceKm = chosenDistance ?? config.settings.searchKm;
+  const neighborhoodSettings = React.useMemo(() => storedArea.useDefaultRadius ?
+    {...storedArea, radiusKm: config.settings.searchKm} : storedArea, [storedArea, config.settings.searchKm]);
+  const setNeighborhoodSettings = (area: NeighborhoodSettings) => saveArea({...area, useDefaultRadius:false});
   const neighborhoodSettingsRef = useRef(neighborhoodSettings);
   neighborhoodSettingsRef.current = neighborhoodSettings;
   const userLocationRef = useRef(userCoords);
@@ -326,7 +331,6 @@ export default function App() {
     (!post.expiresAt || Date.parse(post.expiresAt) > nowTimestamp)
   ), [allPosts, hidden, nowTimestamp]);
   const [configVisible, showConfig] = useState(false);
-  const config = useGlobalSettings(currentUser?.id);
   const device = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
   const options = React.useMemo(()=>getOptions(config.platforms, device),[config.platforms,device]);
   const boardPosts=options.board?visiblePosts:[];
@@ -923,7 +927,7 @@ export default function App() {
           StorageCache.saveLikedBoardPostIds(cleanLikedBoard);
         }
 
-        setNeighborhoodSettings(nSettings);
+        saveArea(nSettings);
         if (savedCity) setSelectedCity(savedCity);
         setEcoStats(stats);
         setStreakDays(activeStreak);
@@ -1254,7 +1258,8 @@ export default function App() {
       const res = await insertItemToCloud(newItem);
       if (!res.ok) {
         if (res.error.code === 'UPLOAD' || res.error.code === 'VALIDATION') {
-          Alert.alert('Nie można dodać ogłoszenia', res.error.message);
+          if (Platform.OS === 'web') window.alert(res.error.message);
+          else Alert.alert('Nie można dodać ogłoszenia', res.error.message);
           return false;
         }
         if (res.error.code === 'NETWORK') {
@@ -2341,6 +2346,7 @@ export default function App() {
                         { label: '< 1 km', val: 1 },
                         { label: '< 3 km', val: 3 },
                         { label: '< 5 km', val: 5 },
+                        ...([1,3,5].includes(config.settings.searchKm) ? [] : [{label: config.settings.searchKm+' km', val:config.settings.searchKm}]),
                       ].map((distOpt) => (
                         <TouchableOpacity
                           key={distOpt.val}

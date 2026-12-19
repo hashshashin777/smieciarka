@@ -1,6 +1,13 @@
 import { fields, isConfig, type Field, type GlobalSettings } from './globalSettings';
 
 export const help: Record<Field, string> = {
+searchKm: "Tak daleko od wybranego miejsca szukamy ofert na początku. Własny wybór użytkownika ma pierwszeństwo.",
+duplicateMeters: "Blokujemy kolejny wpis tego samego rodzaju i o takim samym tytule w tej odległości od aktywnej oferty. Porównujemy publiczne pinezki.",
+duplicateHours: "Tak długo po dodaniu oferty sprawdzamy, czy ktoś nie dodaje jej ponownie w tym samym miejscu.",
+privacyMeters: "Przesuwa już przybliżony punkt na środek pola tej szerokości. Większe pola łączą więcej miejsc. Dokładne adresy udostępnione za zgodą pozostają bez zmian.",
+publishKm: "Przy dodawaniu porównujemy wybrane miejsce z aktualną lokalizacją telefonu lub komputera. Dalej położone miejsca są odrzucane.",
+clusterPins: "Na oddalonej mapie pobliskie oferty tworzą jeden znacznik z liczbą. Po przybliżeniu widać je osobno.",
+showDistance: "Na kartach i w szczegółach widać odległość od wybranej pozycji. Wyłączenie ukrywa liczbę, zachowując filtry.",
 confirmAfterHours: "Po tym czasie od publikacji lub ostatniego potwierdzenia karta Wystawki poprosi osobę w pobliżu o sprawdzenie, czy przedmiot wciąż tam jest.",
 confirmMeters: "Jak blisko Wystawki trzeba być, aby wybrać „Jeszcze stoi”. Aplikacja sprawdzi bieżącą pozycję dopiero przy potwierdzaniu.",
 confirmValidHours: "Jak długo od ostatniego głosu „Jeszcze stoi” uznajemy informację o dostępności za aktualną. Nie zmienia daty wygaśnięcia ogłoszenia.",
@@ -76,7 +83,7 @@ confirmAfterHours: 'Dostępność przedmiotów',
   autoExpireHours: 'Ważność i przypomnienia',
   guestDaily: 'Limity ogłoszeń',
   voteThreshold: 'Moderacja',
-  radiusKm: 'Mapa',
+  searchKm: 'Mapa',
   messageLength: 'Czat',
   quietStart: 'Alerty radaru',
   bannerIntervalSeconds: 'Banery',

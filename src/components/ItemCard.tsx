@@ -91,7 +91,7 @@ const ItemCardComponent: React.FC<ItemCardProps> = ({
         )}
 
         {/* Distance Badge on top of image */}
-        {distance && (
+        {globalConfig.showDistance === 1 && distance && (
           <View style={styles.distanceBadge}>
             <MaterialCommunityIcons name="map-marker-distance" size={12} color="#FFFFFF" />
             <Text style={styles.distanceText}>{distance.formatted}</Text>

@@ -2,6 +2,13 @@ import type { PostItem } from '../types';
 import { calculateDistance } from './helpers';
 
 export const defaults = {
+searchKm: 5,
+duplicateMeters: 50,
+duplicateHours: 6,
+privacyMeters: 300,
+publishKm: 10,
+clusterPins: 1,
+showDistance: 1,
 confirmAfterHours: 4,
 confirmMeters: 200,
 confirmValidHours: 2,
@@ -71,6 +78,13 @@ export const fields: {key: Field; min: number; max: number; label: string; unit:
   { key: 'accountActive', min: 1, max: 200, label: 'Aktywne oferty konta', unit: 'szt.' },
   { key: 'voteThreshold', min: 2, max: 10, label: 'Głosy do zdjęcia z mapy', unit: 'gł.' },
   { key: 'reportDaily', min: 1, max: 100, label: 'Zgłoszenia dziennie', unit: 'szt.' },
+{"key":"searchKm","min":1,"max":50,"label":"Początkowy promień wyszukiwania","unit":"km"},
+{"key":"duplicateMeters","min":10,"max":500,"label":"Odległość między duplikatami","unit":"m"},
+{"key":"duplicateHours","min":1,"max":48,"label":"Czas wykrywania duplikatów","unit":"h"},
+{"key":"privacyMeters","min":100,"max":2000,"label":"Rozmiar pola mapy dla „Oddam”","unit":"m"},
+{"key":"publishKm","min":1,"max":100,"label":"Odległość publikacji od urządzenia","unit":"km"},
+{"key":"clusterPins","min":0,"max":1,"label":"Grupuj pobliskie pinezki","unit":""},
+{"key":"showDistance","min":0,"max":1,"label":"Pokazuj odległość do przedmiotu","unit":""},
   { key: 'radiusKm', min: 1, max: 100, label: 'Promień mapy od pozycji GPS', unit: 'km' },
   { key: 'markers', min: 10, max: 100, label: 'Znaczniki na mapie', unit: 'szt.' },
   { key: 'messageLength', min: 10, max: 1000, label: 'Długość wiadomości', unit: 'zn.' },
@@ -106,8 +120,16 @@ export function radarAllowed(cfg: GlobalSettings, now: Date, previous: number) {
 }
 
 export function mapListings(items: PostItem[], coords: PostItem['location'] | {latitude:number;longitude:number} | null | undefined, cfg: GlobalSettings) {
-  if (!coords) return items.slice(0, cfg.markers);
+  const pin = (item: PostItem) => {
+    const loc = item.location;
+    if (item.type !== 'oddam' || (loc.isExact && loc.publishExactPickupAddress)) return item;
+    const step = cfg.privacyMeters / 111320;
+    const latitude = Math.round(loc.latitude / step) * step;
+    const width = step / Math.max(0.01, Math.cos(latitude * Math.PI / 180));
+    return {...item, location: {...loc, latitude, longitude: Math.round(loc.longitude / width) * width}};
+  };
+  if (!coords) return items.slice(0, cfg.markers).map(pin);
   return items.map(item => ({item, distance: calculateDistance(coords.latitude, coords.longitude, item.location.latitude, item.location.longitude).value}))
     .filter(x => x.distance <= cfg.radiusKm).sort((a,b) => a.distance - b.distance)
-    .slice(0,cfg.markers).map(x => x.item);
+    .slice(0,cfg.markers).map(x => pin(x.item));
 }

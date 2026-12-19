@@ -88,6 +88,7 @@ export interface AppNotificationRecord {
 }
 
 export interface NeighborhoodSettings {
+  useDefaultRadius?: boolean;
   radiusKm: number;
   scope?: NeighborhoodScope;
   alertsEnabled: boolean;
@@ -395,6 +396,7 @@ export const StorageCache = {
       // Use defaults below
     }
     return {
+      useDefaultRadius: true,
       radiusKm: 2,
       scope: 'radius',
       alertsEnabled: true,

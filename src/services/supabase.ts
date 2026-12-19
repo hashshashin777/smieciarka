@@ -385,6 +385,7 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
   });
 
   if (error) {
+    if(error.message.includes('duplicate_pin'))return fail('VALIDATION','W pobliżu jest już nowe ogłoszenie o tym tytule. Jeśli to inny przedmiot, doprecyzuj tytuł.');
     if(error.message.includes('post_gap'))return fail('VALIDATION','Odczekaj przed dodaniem następnego ogłoszenia.');
     if(/photo_required|photo_size|photo_count|listing_text_limit/.test(error.message))return fail('VALIDATION','Sprawdź liczbę i rozmiar zdjęć oraz długość tekstu.');
     if(error.message.includes('publication_paused'))return fail('VALIDATION','Publikowanie tych ogłoszeń jest chwilowo wstrzymane.');
