@@ -1,3 +1,4 @@
+import {getOptions,activeNotice,colors,tones} from './src/utils/platformSettings';
 import { AdminTimeControls } from './src/components/AdminTimeControls';
 import { Modal as ConfigModal } from 'react-native';
 import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalSettings';
@@ -227,7 +228,6 @@ export default function App() {
   const userCoords = selectedCity
     ? { latitude: selectedCity.latitude, longitude: selectedCity.longitude }
     : gpsCoords;
-  const [showBetaNotice, setShowBetaNotice] = useState(true);
   const [isBoardTooltipDismissed, setIsBoardTooltipDismissed] = useState(false);
   const [tutorialStepIndex, setTutorialStepIndex] = useState<number | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
@@ -321,7 +321,17 @@ export default function App() {
   ), [allPosts, hidden, nowTimestamp]);
   const [configVisible, showConfig] = useState(false);
   const config = useGlobalSettings(currentUser?.id);
-  const adminSettings = React.useMemo(() => ({ ...localSettings, ...config.settings }), [localSettings, config.settings]);
+  const device = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
+  const options = getOptions(config.platforms, device);
+  const adminSettings = React.useMemo(() => ({
+    ...localSettings, ...config.settings, ...(config.platforms ? {
+      adsEnabled:options.adsEnabled, autoExpireEnabled:options.autoExpireEnabled,
+      accountsEnabled:options.accountsEnabled || config.editable,
+      bannerEnabled:options.bannerEnabled,bannerText:options.bannerText,
+    } : {}),
+  }), [localSettings, config.settings, config.platforms, config.editable, options]);
+  const [closedNotice, dismissNotice] = useState('');
+  const noticeKey = JSON.stringify([adminSettings.bannerText,options.start,options.end,options.tone,adminSettings.bannerEnabled]);
   const settingsRef = useRef(config.settings);
   settingsRef.current = config.settings;
   const lastRadar = useRef(0);
@@ -340,8 +350,7 @@ export default function App() {
   const checkAuthAfterSplash = async () => {
     setShowWelcome(false);
     try {
-      const aSettings = await StorageCache.getAdminSettings();
-      if (!aSettings.accountsEnabled) return;
+      if (!adminSettings.accountsEnabled) return;
       const profile = await AuthService.getUserProfile();
       const isGuest = await AuthService.isGuestMode();
       if (!profile && !isGuest) {
@@ -354,6 +363,7 @@ export default function App() {
 
   const { width: windowWidth } = useWindowDimensions();
   const isDesktopWeb = Platform.OS === 'web' && windowWidth >= 800;
+  const showNotice = closedNotice !== noticeKey && (config.platforms ? activeNotice(options,nowTimestamp) : !(Platform.OS==='web' && windowWidth >= 800) && adminSettings.bannerEnabled);
 
   // Ekran powitalny: 5 sekund z możliwością wcześniejszego zamknięcia
   useEffect(() => {
@@ -899,9 +909,8 @@ export default function App() {
         setEcoStats(stats);
         setStreakDays(activeStreak);
         setAdminSettings(aSettings);
-        setShowBetaNotice(aSettings.bannerEnabled);
 
-        if (aSettings.accountsEnabled) {
+        {
           const profile = await AuthService.getUserProfile();
           if (isMounted && profile) {
             setCurrentUser(profile);
@@ -1443,7 +1452,6 @@ export default function App() {
   // Handlery Panelu Administratora
   const handleUpdateAdminSettings = (next: AdminSettings) => {
     setAdminSettings(next);
-    setShowBetaNotice(next.bannerEnabled);
     void StorageCache.saveAdminSettings(next).then(saved => {
       if (!saved) Alert.alert('Nie zapisano ustawień', 'Zmiany działają tylko do ponownego uruchomienia aplikacji.');
     });
@@ -1972,6 +1980,14 @@ export default function App() {
             </TouchableOpacity>
           </View>
         )}
+        {showNotice && (
+          <View style={[styles.orangeBanner,{backgroundColor:colors[options.tone]}]}>
+            <Text style={styles.bannerText}>{tones[options.tone]} · {adminSettings.bannerText}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Zamknij komunikat" style={styles.bannerCloseBtn} onPress={()=>dismissNotice(noticeKey)} hitSlop={10}>
+              <MaterialCommunityIcons name="close" size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        )}
         {isDesktopWeb ? (
           <DesktopWebLayout
             onOpenConfig={config.editable ? () => showConfig(true) : undefined}
@@ -2046,28 +2062,6 @@ export default function App() {
           />
         ) : (
           <>
-            {/* Pomarańczowy pasek informacyjny w stylu Yanosik */}
-            {showBetaNotice && (
-          <View style={styles.orangeBanner}>
-            <TouchableOpacity
-              style={styles.bannerCloseBtn}
-              onPress={() => setShowBetaNotice(false)}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              activeOpacity={0.7}
-            >
-              <MaterialCommunityIcons name="close" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.bannerText}>{adminSettings.bannerText}</Text>
-            <TouchableOpacity
-              style={styles.bannerChevronBtn}
-              onPress={() => setShowBetaNotice(false)}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              activeOpacity={0.7}
-            >
-              <MaterialCommunityIcons name="chevron-right" size={22} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-        )}
 
         {/* Top Header & Filters (widoczne poza pulpitem głównym) */}
         {viewMode !== 'home' && (
@@ -2649,7 +2643,6 @@ export default function App() {
           neighborhoodSettings={neighborhoodSettings}
           adminSettings={adminSettings}
           realOnlineCount={realOnlineCount}
-          onUpdateAdminSettings={handleUpdateAdminSettings}
           onOpenItemDetail={(item) => {
             setIsAdminModalVisible(false);
             setDetailItem(item);

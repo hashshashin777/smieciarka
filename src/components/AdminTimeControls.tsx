@@ -1,3 +1,4 @@
+import { PlatformControls, type Restore } from './PlatformControls';
 import React, { useState } from 'react';
 import { StyleSheet, TextInput, Text, TouchableOpacity, View } from 'react-native';
 import Slider from '@react-native-community/slider';
@@ -15,6 +16,7 @@ export function AdminTimeControls({ config }: { config: ConfigPanel }) {
   const stale = draft !== null && draft.version !== revision;
   const diff = differences(settings, values);
   const changed = diff.length > 0;
+  const [restorePlatform, setRestorePlatform] = useState<Restore | null>(null);
   const [query, setQuery] = useState('');
   const [info, setInfo] = useState<Field | null>(null);
   const [transfer, setTransfer] = useState(false);
@@ -148,8 +150,22 @@ export function AdminTimeControls({ config }: { config: ConfigPanel }) {
         </View>
       ))}
       {editable && online && (
-        <SettingsHistory key={revision} restore={replace} undo={change} locked={locked} />
+        <SettingsHistory
+          key={revision}
+          platforms={config.platforms}
+          restorePlatform={(x) => setRestorePlatform({ ...x, revision })}
+          restore={replace}
+          undo={change}
+          locked={locked}
+        />
       )}
+      <PlatformControls
+        key={restorePlatform ? JSON.stringify(restorePlatform) : 'normal'}
+        config={config}
+        restore={restorePlatform}
+        onClear={() => setRestorePlatform(null)}
+        blocked={changed || busy}
+      />
       {editable && (
         <View>
           <TouchableOpacity accessibilityRole="button" onPress={() => setTransfer(!transfer)}>

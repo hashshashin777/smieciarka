@@ -1,0 +1,93 @@
+export const devices = { web: 'WWW', android: 'Android', ios: 'iOS' };
+export type Device = keyof typeof devices;
+export const tones = { info: 'Informacja', warning: 'Uwaga', urgent: 'Pilne' };
+export const colors = { info: '#075985', warning: '#9A3412', urgent: '#991B1B' };
+export const toggles = {
+  accountsEnabled: [
+    'Opcje konta',
+    'Pokazuje opcje konta i logowania na tej platformie. Ukrycie nie usuwa kont, nie wylogowuje i nie blokuje logowania na serwerze. Edytor zachowuje dostęp.',
+  ],
+  adsEnabled: [
+    'Banery reklamowe',
+    'Pokazuje grafiki reklamowe. Po wyłączeniu grafiki pozostają zapisane, ale znikają z widoku użytkowników.',
+  ],
+  autoExpireEnabled: [
+    'Ukrywaj po terminie',
+    'Wyłączenie może ponownie pokazać aktywne oferty po terminie na tej platformie. Nie zmienia dat ani nie przywraca zabranych rzeczy.',
+  ],
+  bannerEnabled: [
+    'Pasek informacyjny',
+    'Pokazuje wiadomość na górze ekranu w wybranym okresie. Wyłączenie ukrywa ją bez usuwania tekstu.',
+  ],
+};
+export type Options = Record<keyof typeof toggles, boolean> & {
+  bannerText: string;
+  tone: keyof typeof tones;
+  start: number;
+  end: number;
+};
+export type Platforms = Partial<Record<Device, Options>>;
+export const standard: Options = {
+  accountsEnabled: true,
+  adsEnabled: true,
+  autoExpireEnabled: true,
+  bannerEnabled: true,
+  bannerText: 'Wersja Beta 0.1 • Aplikacja jest w trakcie rozwoju.',
+  tone: 'warning',
+  start: 0,
+  end: 0,
+};
+export const keys = Object.keys(standard) as (keyof Options)[];
+export function validOptions(x: Options) {
+  return (
+    !!x &&
+    Object.keys(x).length === keys.length &&
+    Object.keys(toggles).every((k) => typeof x[k as keyof Options] === 'boolean') &&
+    typeof x.bannerText === 'string' &&
+    !!x.bannerText.trim() &&
+    x.bannerText.length <= 240 &&
+    Object.hasOwn(tones, x.tone) &&
+    [x.start, x.end].every((v) => Number.isSafeInteger(v) && v >= 0 && v <= 9999999999999) &&
+    (!x.end || x.start < x.end)
+  );
+}
+export function activeNotice(x: Options, time: number) {
+  return x.bannerEnabled && time >= x.start && (!x.end || time < x.end);
+}
+const pad = (n: number) => String(n).padStart(2, '0');
+export function formatTime(ms: number) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return (
+    [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join('-') +
+    ' ' +
+    pad(d.getHours()) +
+    ':' +
+    pad(d.getMinutes())
+  );
+}
+export function parseTime(text: string) {
+  if (!text.trim()) return 0;
+  const t = Date.parse(text.trim().replace(' ', 'T') + ':00');
+  return Number.isFinite(t) && formatTime(t) === text.trim() ? t : NaN;
+}
+export function describe(k: keyof Options, v: Options) {
+  const val = v[k];
+  if (typeof val === 'boolean') return val ? 'Włączone' : 'Wyłączone';
+  if (typeof val === 'number') return formatTime(val) || 'Bez ograniczeń';
+  return k === 'tone' ? tones[v.tone] : val;
+}
+export function getOptions(p: Platforms | undefined, d: Device) {
+  const x = p?.[d];
+  return x && validOptions(x) ? x : standard;
+}
+export const labels = {
+  accountsEnabled: toggles.accountsEnabled[0],
+  adsEnabled: toggles.adsEnabled[0],
+  autoExpireEnabled: toggles.autoExpireEnabled[0],
+  bannerEnabled: toggles.bannerEnabled[0],
+  bannerText: 'Treść paska',
+  tone: 'Rodzaj komunikatu',
+  start: 'Początek',
+  end: 'Koniec',
+};

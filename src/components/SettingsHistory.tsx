@@ -1,3 +1,13 @@
+import {
+  devices,
+  keys,
+  getOptions,
+  labels,
+  describe,
+  type Device,
+  type Platforms,
+} from '../utils/platformSettings';
+import type { Restore } from './PlatformControls';
 import React, { useState } from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { supabase } from '../services/supabase';
@@ -8,14 +18,18 @@ type Entry = {
   revision: number;
   editor: string;
   changed_at: string;
-  previous: GlobalSettings;
-  current_values: GlobalSettings;
+  previous: GlobalSettings & { platforms?: Platforms };
+  current_values: GlobalSettings & { platforms?: Platforms };
 };
 export function SettingsHistory({
   restore,
+  platforms,
+  restorePlatform,
   undo,
   locked,
 }: {
+  platforms?: Platforms;
+  restorePlatform: (x: Restore) => void;
   restore: (s: GlobalSettings) => void;
   undo: (key: Field, n: number) => void;
   locked: boolean;
@@ -67,6 +81,31 @@ export function SettingsHistory({
                 v{e.revision} · {new Date(e.changed_at).toLocaleString('pl-PL')}
                 {'\n'}Konto {e.editor}
               </Text>
+              {platforms &&
+                (Object.keys(devices) as Device[]).map((device) => {
+                  const old = getOptions(e.previous.platforms, device),
+                    next = getOptions(e.current_values.platforms, device);
+                  return keys
+                    .filter((k) => old[k] !== next[k])
+                    .map((k) => (
+                      <TouchableOpacity
+                        key={device + k}
+                        accessibilityRole="button"
+                        disabled={locked}
+                        onPress={() =>
+                          restorePlatform({
+                            device,
+                            value: { ...getOptions(platforms, device), [k]: old[k] },
+                            revision: 0,
+                          })
+                        }
+                      >
+                        <Text style={s.link}>
+                          {devices[device]} · {labels[k]} · {describe(k, old)} → {describe(k, next)} · Cofnij
+                        </Text>
+                      </TouchableOpacity>
+                    ));
+                })}
               {differences(e.previous, e.current_values).map(({ key, label, unit }) => (
                 <TouchableOpacity
                   key={key}
@@ -82,9 +121,13 @@ export function SettingsHistory({
               <TouchableOpacity
                 accessibilityRole="button"
                 disabled={locked}
-                onPress={() => restore(e.previous)}
+                onPress={() => {
+                  const { platforms: ignored, ...numbers } = e.previous;
+                  void ignored;
+                  restore(numbers);
+                }}
               >
-                <Text style={s.link}>Przywróć wersję {e.revision - 1}</Text>
+                <Text style={s.link}>Przywróć suwaki z wersji {e.revision - 1}</Text>
               </TouchableOpacity>
             </View>
           ))}

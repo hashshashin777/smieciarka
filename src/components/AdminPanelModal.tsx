@@ -1,6 +1,5 @@
 import { SettingLabel } from './SettingLabel';
 import type { ConfigPanel } from '../hooks/useGlobalSettings';
-import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -10,7 +9,6 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Switch,
   Alert,
   ActivityIndicator,
   Platform,
@@ -27,7 +25,6 @@ import { CATEGORIES, APP_FONT } from '../constants/categories';
 import { CityOption } from '../constants/cities';
 import {
   AdminSettings,
-  DEFAULT_BETA_BANNER_TEXT,
   EcoStats,
   NeighborhoodSettings,
 } from '../services/storageCache';
@@ -54,7 +51,6 @@ interface AdminPanelModalProps {
   neighborhoodSettings: NeighborhoodSettings;
   adminSettings: AdminSettings;
   realOnlineCount?: number | null;
-  onUpdateAdminSettings: (next: AdminSettings) => void;
   onOpenItemDetail: (item: PostItem) => void;
   onUpdateItem: (updatedItem: PostItem) => void;
   onResetItemFlags: (itemId: string) => void;
@@ -98,7 +94,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   adminSettings,
   realOnlineCount = null,
   config,
-  onUpdateAdminSettings,
   onOpenItemDetail,
   onUpdateItem,
   onResetItemFlags,
@@ -123,7 +118,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [wide, setWide] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>('stats');
-  const [bannerDraft, setBannerDraft] = useState(adminSettings.bannerText);
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeContent, setNoticeContent] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -243,30 +237,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setPinInput('');
     setPinError(null);
     onClose();
-  };
-
-  const handleToggleSetting = (
-    key: 'accountsEnabled' | 'adsEnabled' | 'autoExpireEnabled' | 'bannerEnabled',
-    val: boolean
-  ) => {
-    onUpdateAdminSettings({
-      ...adminSettings,
-      [key]: val,
-    });
-  };
-
-  const handleSaveBannerText = () => {
-    const cleaned = bannerDraft.trim();
-    if (!cleaned) {
-      Alert.alert('Pusty komunikat', 'Wpisz treść banera lub wyłącz baner przełącznikiem powyżej.');
-      return;
-    }
-    onUpdateAdminSettings({
-      ...adminSettings,
-      bannerText: cleaned,
-      bannerEnabled: true,
-    });
-    Alert.alert('Baner zapisany 📢', 'Zaktualizowano treść paska informacyjnego dla użytkowników.');
   };
 
   const handlePublishNotice = () => {
@@ -701,55 +671,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       onResetAllBanners={onResetAllBanners}
                     />
 
-                    <Text style={[styles.sectionTitle, { marginTop: 10 }]}>
-                      Górny baner informacyjny
-                    </Text>
-                    <View style={styles.cardBox}>
-                      <View style={styles.switchRow}>
-                        <View style={styles.flexOne}>
-                          <SettingLabel style={styles.switchTitle} label="Wyświetlaj pomarańczowy baner" description="Na tym urządzeniu pokazuje lub ukrywa pasek informacyjny. Nie zmienia treści komunikatu." />
-                          <Text style={styles.switchSub}>
-                            Pasek u góry ekranu na tym urządzeniu
-                          </Text>
-                        </View>
-                        <Switch
-                          value={adminSettings.bannerEnabled}
-                          onValueChange={(val) => handleToggleSetting('bannerEnabled', val)}
-                          trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                          thumbColor={adminSettings.bannerEnabled ? '#10B981' : '#F1F5F9'}
-                        />
-                      </View>
-
-                      <SettingLabel style={styles.inputLabel} label="Treść komunikatu na pasku:" description="Tekst na górze ekranu na tym urządzeniu. Zapisanie tekstu włącza pasek." />
-                      <TextInput
-                        style={styles.textArea}
-                        multiline
-                        numberOfLines={3}
-                        value={bannerDraft}
-                        onChangeText={setBannerDraft}
-                        placeholder="Wpisz treść banera informacyjnego..."
-                        placeholderTextColor="#94A3B8"
-                      />
-
-                      <View style={styles.rowGap}>
-                        <TouchableOpacity
-                          style={styles.secondaryBtn}
-                          onPress={() => setBannerDraft(DEFAULT_BETA_BANNER_TEXT)}
-                          activeOpacity={0.8}
-                        >
-                          <Text style={styles.secondaryBtnText}>Domyślny tekst</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.primaryBtn}
-                          onPress={handleSaveBannerText}
-                          activeOpacity={0.85}
-                        >
-                          <MaterialCommunityIcons name="content-save" size={16} color="#FFFFFF" />
-                          <Text style={styles.primaryBtnText}>Zapisz baner</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-
                     <Text style={styles.sectionTitle}>Opublikuj komunikat na Tablicy</Text>
                     <View style={styles.cardBox}>
                       <SettingLabel style={styles.inputLabel} label="Tytuł komunikatu:" description="Krótki nagłówek wpisu widoczny na tablicy. Wpis pojawi się dopiero po publikacji." />
@@ -799,61 +720,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
                     <Text style={styles.sectionTitle}>Moduły i funkcje aplikacji</Text>
                     <View style={styles.cardBox}>
-                      <View style={styles.switchRow}>
-                        <View style={styles.flexOne}>
-                          <SettingLabel style={styles.switchTitle} label="Rejestracja i logowanie kont" description="Na tym urządzeniu pokazuje lub ukrywa opcje konta. Nie blokuje dostępu do kont na innych urządzeniach." />
-                          <Text style={styles.switchSub}>
-                            Po włączeniu pokazuje ekran logowania i przycisk Konta na pulpicie
-                          </Text>
-                        </View>
-                        <Switch
-                          value={adminSettings.accountsEnabled}
-                          onValueChange={(val) => handleToggleSetting('accountsEnabled', val)}
-                          trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                          thumbColor={adminSettings.accountsEnabled ? '#10B981' : '#F1F5F9'}
-                        />
-                      </View>
-
-                      <View style={styles.switchRow}>
-                        <View style={styles.flexOne}>
-                          <SettingLabel style={styles.switchTitle} label="Banery reklamowe" description="Pokazuje lub ukrywa grafiki reklamowe na tym urządzeniu. Nie usuwa zapisanych grafik." />
-                          <Text style={styles.switchSub}>
-                            Wyświetlanie grafik reklamowych na Pulpicie i w nagłówkach zakładek
-                          </Text>
-                        </View>
-                        <Switch
-                          value={adminSettings.adsEnabled}
-                          onValueChange={(val) => handleToggleSetting('adsEnabled', val)}
-                          trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                          thumbColor={adminSettings.adsEnabled ? '#10B981' : '#F1F5F9'}
-                        />
-                      </View>
-
-                      <View
-                        style={[
-                          styles.switchRow,
-                          {
-                            borderBottomWidth: adminSettings.autoExpireEnabled ? 1 : 0,
-                            paddingBottom: adminSettings.autoExpireEnabled ? 12 : 0,
-                          },
-                        ]}
-                      >
-                        <View style={styles.flexOne}>
-                          <SettingLabel style={styles.switchTitle} label="Automatyczne wygasanie" description="Na tym urządzeniu decyduje, czy po upływie terminu aplikacja traktuje ofertę jako wygasłą. Nie usuwa jej z bazy." />
-                          <Text style={styles.switchSub}>
-                            {adminSettings.autoExpireEnabled
-                              ? `Wystawki: ${adminSettings.autoExpireHours ?? WYSTAWKA_HOURS}h • Oddam: ${adminSettings.autoExpireOddamDays ?? ODDAM_DAYS} dni`
-                              : 'Wyłączone – ogłoszenia nie wygasają automatycznie'}
-                          </Text>
-                        </View>
-                        <Switch
-                          value={adminSettings.autoExpireEnabled}
-                          onValueChange={(val) => handleToggleSetting('autoExpireEnabled', val)}
-                          trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                          thumbColor={adminSettings.autoExpireEnabled ? '#10B981' : '#F1F5F9'}
-                        />
-                      </View>
-
                       <AdminTimeControls config={config} />
                     </View>
 
