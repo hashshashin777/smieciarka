@@ -22,7 +22,7 @@ interface AddBoardPostModalProps {
   boardDays: number;
   visible: boolean;
   onClose: () => void;
-  onAddPost: (newPost: BoardPost) => void;
+  onAddPost: (newPost: BoardPost) => Promise<boolean|'queued'>;
 }
 
 export const AddBoardPostModal: React.FC<AddBoardPostModalProps> = ({
@@ -49,7 +49,9 @@ export const AddBoardPostModal: React.FC<AddBoardPostModalProps> = ({
     setDurationDays(boardDays);
   };
 
-  const handleSubmit = () => {
+  const submitting=React.useRef(false);
+  const handleSubmit = async () => {
+    if(submitting.current)return;
     if (!title.trim()) {
       Alert.alert('Brak tytułu', 'Podaj krótki tytuł ogłoszenia.');
       return;
@@ -74,9 +76,12 @@ export const AddBoardPostModal: React.FC<AddBoardPostModalProps> = ({
       likesCount: 1,
     };
 
-    onAddPost(newPost);
+    submitting.current=true;
+    let result;
+    try{result=await onAddPost(newPost);if(!result)return;}finally{submitting.current=false;}
     resetForm();
     onClose();
+    if(result==='queued'){Alert.alert('Zapisano na urządzeniu','Spróbujemy wysłać wpis po odzyskaniu połączenia.');return;}
     Alert.alert('Opublikowano! 📌', 'Twoje ogłoszenie pojawiło się na tablicy społeczności.');
   };
 

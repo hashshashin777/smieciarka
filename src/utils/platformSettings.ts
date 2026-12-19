@@ -3,6 +3,26 @@ export type Device = keyof typeof devices;
 export const tones = { info: 'Informacja', warning: 'Uwaga', urgent: 'Pilne' };
 export const colors = { info: '#075985', warning: '#9A3412', urgent: '#991B1B' };
 export const toggles = {
+  guestPosts: [
+    'Publikacje gości',
+    'Pozwala osobom bez konta dodawać ogłoszenia i wpisy na tablicy. Wyłączenie pozostawia możliwość przeglądania.',
+  ],
+  giveaways: [
+    'Dodawanie Oddam',
+    'Pozwala publikować nowe oferty Oddam. Wcześniejsze oferty pozostają widoczne.',
+  ],
+  streetPosts: [
+    'Dodawanie Wystawek',
+    'Pozwala dodawać znaleziska z ulicy. Wyłączenie nie usuwa już dodanych Wystawek.',
+  ],
+  boardPosts: [
+    'Dodawanie wpisów na tablicy',
+    'Pozwala dodawać wpisy na tablicy. Dotychczasowe wpisy można nadal czytać.',
+  ],
+  chatSend: [
+    'Wysyłanie wiadomości',
+    'Pozwala wysyłać nowe wiadomości na czacie. Po wyłączeniu nadal można czytać wcześniejsze rozmowy.',
+  ],
   accountsEnabled: [
     'Opcje konta',
     'Pokazuje opcje konta i logowania na tej platformie. Ukrycie nie usuwa kont, nie wylogowuje i nie blokuje logowania na serwerze. Edytor zachowuje dostęp.',
@@ -21,6 +41,7 @@ export const toggles = {
   ],
 };
 export type Options = Record<keyof typeof toggles, boolean> & {
+  welcomeText: string;
   bannerText: string;
   tone: keyof typeof tones;
   start: number;
@@ -28,6 +49,12 @@ export type Options = Record<keyof typeof toggles, boolean> & {
 };
 export type Platforms = Partial<Record<Device, Options>>;
 export const standard: Options = {
+  welcomeText: '',
+  guestPosts: true,
+  giveaways: true,
+  streetPosts: true,
+  boardPosts: true,
+  chatSend: true,
   accountsEnabled: true,
   adsEnabled: true,
   autoExpireEnabled: true,
@@ -41,6 +68,8 @@ export const keys = Object.keys(standard) as (keyof Options)[];
 export function validOptions(x: Options) {
   return (
     !!x &&
+    typeof x.welcomeText === 'string' &&
+    x.welcomeText.length <= 180 &&
     Object.keys(x).length === keys.length &&
     Object.keys(toggles).every((k) => typeof x[k as keyof Options] === 'boolean') &&
     typeof x.bannerText === 'string' &&
@@ -78,10 +107,17 @@ export function describe(k: keyof Options, v: Options) {
   return k === 'tone' ? tones[v.tone] : val;
 }
 export function getOptions(p: Platforms | undefined, d: Device) {
-  const x = p?.[d];
+  const source = p?.[d];
+  const x = source ? { ...standard, ...source } : undefined;
   return x && validOptions(x) ? x : standard;
 }
 export const labels = {
+  welcomeText: 'Powitanie',
+  guestPosts: toggles.guestPosts[0],
+  giveaways: toggles.giveaways[0],
+  streetPosts: toggles.streetPosts[0],
+  boardPosts: toggles.boardPosts[0],
+  chatSend: toggles.chatSend[0],
   accountsEnabled: toggles.accountsEnabled[0],
   adsEnabled: toggles.adsEnabled[0],
   autoExpireEnabled: toggles.autoExpireEnabled[0],
@@ -91,3 +127,10 @@ export const labels = {
   start: 'Początek',
   end: 'Koniec',
 };
+
+export function publicationError(o: Options, kind: string, guest: boolean) {
+  if (guest && !o.guestPosts) return 'Publikowanie bez konta jest wstrzymane. Zaloguj się, aby dodać wpis.';
+  if (kind === 'board') return o.boardPosts ? '' : 'Dodawanie wpisów na tablicy jest wstrzymane.';
+  if (kind === 'oddam') return o.giveaways ? '' : 'Dodawanie ofert Oddam jest wstrzymane.';
+  return o.streetPosts ? '' : 'Dodawanie Wystawek jest wstrzymane.';
+}

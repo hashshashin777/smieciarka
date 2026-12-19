@@ -100,6 +100,7 @@ let emailCallback = Platform.OS === 'web' && typeof window !== 'undefined'
 
 export const supabase = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      global: { headers: { 'X-Client-Info': 'wystawka/' + Platform.OS } },
       auth: {
         storage: authStorage,
         autoRefreshToken: true,
@@ -380,6 +381,7 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
   });
 
   if (error) {
+    if(error.message.includes('publication_paused'))return fail('VALIDATION','Publikowanie tych ogłoszeń jest chwilowo wstrzymane.');
     if (error.message.includes('listing_daily_limit') || error.message.includes('listing_active_limit')) {
       return fail('VALIDATION', 'Osiągnięto limit dzienny lub aktywnych ogłoszeń.');
     }

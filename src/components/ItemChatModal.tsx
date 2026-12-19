@@ -21,7 +21,9 @@ import { ChatRepository, ChatTarget } from '../services/chatRepository';
 import { PickupAction } from './PickupAction';
 import { ChatInbox } from './ChatInbox';
 
+const ChatEnabled=React.createContext(true);
 interface ItemChatModalProps {
+  sendEnabled?: boolean;
   fromProfile?: boolean;
   visible: boolean;
   onClose: () => void;
@@ -56,6 +58,7 @@ interface ThreadProps {
 function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadProps) {
   const styles=useThemeStyles(baseStyles);
   const globalConfig = useSettings();
+  const enabled=React.useContext(ChatEnabled);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [conversation, setConversation] = useState<ItemConversation | null>(null);
   const [messages, setMessages] = useState<ItemMessage[]>([]);
@@ -116,6 +119,7 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
   }, [activeId, userId]);
 
   async function send() {
+    if(!enabled)return;
     const text = draft.trim();
     const target: ChatTarget | null = itemId && (attach || !activeId) ? { itemId } : activeId ? { conversationId: activeId } : null;
     if (!text || loading || loadError || sendingRef.current || !target) return;
@@ -153,7 +157,7 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
   const otherName = conversation
     ? userId === conversation.ownerId ? conversation.requesterName : conversation.ownerName
     : item?.authorName;
-  const canSend = !loading && !loadError && !sending;
+  const canSend = enabled && !loading && !loadError && !sending;
 
   return (
     <>
@@ -189,6 +193,7 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
           );
         }}
       />
+      {!enabled&&<Text style={styles.error}>Wysyłanie wiadomości jest wstrzymane. Możesz czytać wcześniejsze rozmowy.</Text>}
       {sendError || (loadError && messages.length > 0) ? (
         <Text style={styles.error} accessibilityRole="alert">{sendError ?? loadError}</Text>
       ) : null}
@@ -247,21 +252,21 @@ function ChatPanel({ fromProfile, item, conversationId, userId, onClose }: Omit<
   );
 }
 
-export function ItemChatModal({ fromProfile, visible, onClose, item, conversationId, currentUser }: ItemChatModalProps) {
+export function ItemChatModal({ sendEnabled=true,fromProfile, visible, onClose, item, conversationId, currentUser }: ItemChatModalProps) {
   const styles=useThemeStyles(baseStyles);
   if (!visible || !currentUser) return null;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView style={styles.panel} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ChatPanel
+          <ChatEnabled.Provider value={sendEnabled}><ChatPanel
             fromProfile={fromProfile}
             key={currentUser.id + ':' + (conversationId ?? item?.id ?? 'inbox')}
             item={item}
             conversationId={conversationId}
             userId={currentUser.id}
             onClose={onClose}
-          />
+          /></ChatEnabled.Provider>
         </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>

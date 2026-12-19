@@ -93,6 +93,19 @@ export function PlatformControls({
           />
         </View>
       ))}
+      {label(
+        labels.welcomeText,
+        'Krótka wiadomość wyświetlana przy otwarciu aplikacji. Po zamknięciu znika do kolejnego uruchomienia. Zostaw puste pole, aby ją wyłączyć.',
+      )}
+      <TextInput
+        accessibilityLabel={labels.welcomeText}
+        multiline
+        style={s.input}
+        maxLength={180}
+        value={current.welcomeText}
+        editable={!locked}
+        onChangeText={(welcomeText) => update({ welcomeText })}
+      />
       {label(labels.bannerText, 'Wpisz do 240 znaków. Tekst będzie publiczny. Nie wpisuj danych prywatnych.')}
       <TextInput
         accessibilityLabel={labels.bannerText}

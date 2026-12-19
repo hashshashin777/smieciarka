@@ -86,6 +86,7 @@ export const BoardRepository = {
     ]);
 
     if (error) {
+      if(error.message.includes('publication_paused'))return fail('VALIDATION','Publikowanie na tablicy jest chwilowo wstrzymane.');
       return fail('NETWORK', STRINGS_PL.errors.network, error);
     }
 

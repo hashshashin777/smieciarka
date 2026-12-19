@@ -1,4 +1,4 @@
-import {getOptions,activeNotice,colors,tones} from './src/utils/platformSettings';
+import {publicationError,getOptions,activeNotice,colors,tones} from './src/utils/platformSettings';
 import { AdminTimeControls } from './src/components/AdminTimeControls';
 import { Modal as ConfigModal } from 'react-native';
 import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalSettings';
@@ -330,6 +330,7 @@ export default function App() {
       bannerEnabled:options.bannerEnabled,bannerText:options.bannerText,
     } : {}),
   }), [localSettings, config.settings, config.platforms, config.editable, options]);
+  const [closedGreeting,closeGreeting]=useState('');
   const [closedNotice, dismissNotice] = useState('');
   const noticeKey = JSON.stringify([adminSettings.bannerText,options.start,options.end,options.tone,adminSettings.bannerEnabled]);
   const settingsRef = useRef(config.settings);
@@ -1216,6 +1217,8 @@ export default function App() {
 
   // Handlers
   const handleAddItem = async (newItem: PostItem): Promise<boolean> => {
+    const reason = publicationError(options,newItem.type,!currentUser);
+    if(reason){Alert.alert('Publikacja wstrzymana',reason); return false;}
     newItem = {...newItem,authorName: currentUser ? publicName || 'Sąsiad' : 'Gość'};
     if (!currentUser) {
       const owned = await StorageCache.getGuestItemTokens();
@@ -1319,14 +1322,12 @@ export default function App() {
 
   // Handlers dla Tablicy Ogłoszeń
   const handleAddBoardPost = async (newPost: BoardPost) => {
-    setBoardPosts((prev) => {
-      const next = [newPost, ...prev];
-      StorageCache.saveCachedBoardPosts(next);
-      return next;
-    });
-
+    let queuedOffline=false;
+    const reason=publicationError(options,'board',!currentUser);
+    if(reason){Alert.alert('Publikacja wstrzymana',reason);return false;}
     if (isSupabaseConfigured) {
-      const res = await BoardRepository.insert(newPost);
+      const res = await BoardRepository.insert(newPost); queuedOffline=!res.ok;
+      if (!res.ok && res.error.code !== 'NETWORK'){Alert.alert('Nie opublikowano',res.error.message);return false;}
       if (!res.ok && res.error.code === 'NETWORK') {
         const queued = await StorageCache.enqueueSyncAction({
           id: `sync-board-${Date.now()}-${Math.random()}`,
@@ -1336,10 +1337,17 @@ export default function App() {
         });
         if (!queued) {
           Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
-          return;
+          return false;
         }
       }
     }
+    setBoardPosts((prev) => {
+      const next = [newPost, ...prev];
+      StorageCache.saveCachedBoardPosts(next);
+      return next;
+    });
+
+    return queuedOffline ? 'queued' as const : true;
   };
 
   const handleLikeBoardPost = async (postId: string) => {
@@ -1980,6 +1988,14 @@ export default function App() {
             </TouchableOpacity>
           </View>
         )}
+        {!!options.welcomeText.trim() && options.welcomeText!==closedGreeting && (
+          <View style={[styles.orangeBanner,{backgroundColor:'#065F46'}]}>
+            <Text style={styles.bannerText}>{options.welcomeText}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Zamknij powitanie" onPress={()=>closeGreeting(options.welcomeText)} hitSlop={10}>
+              <MaterialCommunityIcons name="close" size={22} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        )}
         {showNotice && (
           <View style={[styles.orangeBanner,{backgroundColor:colors[options.tone]}]}>
             <Text style={styles.bannerText}>{tones[options.tone]} · {adminSettings.bannerText}</Text>
@@ -2606,7 +2622,7 @@ export default function App() {
         )}
 
         {/* Modal czatu sąsiedzkiego o wystawce */}
-        <ItemChatModal
+        <ItemChatModal sendEnabled={options.chatSend}
           fromProfile={fromProfile}
           visible={isChatModalVisible}
           onClose={() => setIsChatModalVisible(false)}
