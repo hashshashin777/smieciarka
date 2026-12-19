@@ -1,3 +1,4 @@
+import { SettingLabel } from './SettingLabel';
 import type { ConfigPanel } from '../hooks/useGlobalSettings';
 import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import React, { useEffect, useRef, useState } from 'react';
@@ -706,9 +707,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     <View style={styles.cardBox}>
                       <View style={styles.switchRow}>
                         <View style={styles.flexOne}>
-                          <Text style={styles.switchTitle}>Wyświetlaj pomarańczowy baner</Text>
+                          <SettingLabel style={styles.switchTitle} label="Wyświetlaj pomarańczowy baner" description="Na tym urządzeniu pokazuje lub ukrywa pasek informacyjny. Nie zmienia treści komunikatu." />
                           <Text style={styles.switchSub}>
-                            Pasek widoczny u góry ekranu dla wszystkich użytkowników
+                            Pasek u góry ekranu na tym urządzeniu
                           </Text>
                         </View>
                         <Switch
@@ -719,7 +720,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         />
                       </View>
 
-                      <Text style={styles.inputLabel}>Treść komunikatu na pasku:</Text>
+                      <SettingLabel style={styles.inputLabel} label="Treść komunikatu na pasku:" description="Tekst na górze ekranu na tym urządzeniu. Zapisanie tekstu włącza pasek." />
                       <TextInput
                         style={styles.textArea}
                         multiline
@@ -751,7 +752,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
                     <Text style={styles.sectionTitle}>Opublikuj komunikat na Tablicy</Text>
                     <View style={styles.cardBox}>
-                      <Text style={styles.inputLabel}>Tytuł komunikatu:</Text>
+                      <SettingLabel style={styles.inputLabel} label="Tytuł komunikatu:" description="Krótki nagłówek wpisu widoczny na tablicy. Wpis pojawi się dopiero po publikacji." />
                       <TextInput
                         style={styles.textField}
                         value={noticeTitle}
@@ -760,7 +761,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         placeholderTextColor="#94A3B8"
                       />
 
-                      <Text style={styles.inputLabel}>Treść ogłoszenia:</Text>
+                      <SettingLabel style={styles.inputLabel} label="Treść ogłoszenia:" description="Tutaj wpisz szczegóły dla czytelników tablicy. Nie podawaj prywatnych danych." />
                       <TextInput
                         style={styles.textArea}
                         multiline
@@ -800,7 +801,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     <View style={styles.cardBox}>
                       <View style={styles.switchRow}>
                         <View style={styles.flexOne}>
-                          <Text style={styles.switchTitle}>Rejestracja i logowanie kont</Text>
+                          <SettingLabel style={styles.switchTitle} label="Rejestracja i logowanie kont" description="Na tym urządzeniu pokazuje lub ukrywa opcje konta. Nie blokuje dostępu do kont na innych urządzeniach." />
                           <Text style={styles.switchSub}>
                             Po włączeniu pokazuje ekran logowania i przycisk Konta na pulpicie
                           </Text>
@@ -815,7 +816,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
                       <View style={styles.switchRow}>
                         <View style={styles.flexOne}>
-                          <Text style={styles.switchTitle}>Banery reklamowe</Text>
+                          <SettingLabel style={styles.switchTitle} label="Banery reklamowe" description="Pokazuje lub ukrywa grafiki reklamowe na tym urządzeniu. Nie usuwa zapisanych grafik." />
                           <Text style={styles.switchSub}>
                             Wyświetlanie grafik reklamowych na Pulpicie i w nagłówkach zakładek
                           </Text>
@@ -838,7 +839,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         ]}
                       >
                         <View style={styles.flexOne}>
-                          <Text style={styles.switchTitle}>Automatyczne wygasanie (TTL)</Text>
+                          <SettingLabel style={styles.switchTitle} label="Automatyczne wygasanie" description="Na tym urządzeniu decyduje, czy po upływie terminu aplikacja traktuje ofertę jako wygasłą. Nie usuwa jej z bazy." />
                           <Text style={styles.switchSub}>
                             {adminSettings.autoExpireEnabled
                               ? `Wystawki: ${adminSettings.autoExpireHours ?? WYSTAWKA_HOURS}h • Oddam: ${adminSettings.autoExpireOddamDays ?? ODDAM_DAYS} dni`

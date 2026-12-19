@@ -1,0 +1,76 @@
+import { fields, isConfig, type Field, type GlobalSettings } from './globalSettings';
+
+export const help: Record<Field, string> = {
+  autoExpireHours:
+    'Jak długo nowa Wystawka będzie widoczna od publikacji. Po tym czasie wygasa. Nie zmienia terminów już dodanych ogłoszeń.',
+  autoExpireOddamDays:
+    'Po ilu dniach wygasa nowe ogłoszenie Oddam. Już opublikowane oferty zachowują swój termin.',
+  extensionHours:
+    'O tyle godzin przesunie się koniec ogłoszenia po jednym przedłużeniu. Jeśli wygasa o 16:00, dodatkowe 2 godziny przesuną termin na 18:00.',
+  boardDays:
+    'Po tylu dniach nowy wpis na tablicy przestanie być aktualny. To osobny termin od ofert Oddam i Wystawek.',
+  reminderHours:
+    'Ile godzin przed końcem oferty Oddam przypomnieć autorowi o wygaśnięciu. Na telefonie muszą być dozwolone powiadomienia.',
+  expiringWindowHours:
+    'Jak wcześnie pokazać ofertę Oddam na liście wygasających. Przy 48 godzinach pojawi się tam dwa dni przed końcem.',
+  guestDaily:
+    'Ile ogłoszeń gość może dodać w ciągu dnia. Liczymy dane zapisane na tym urządzeniu. Nowy dzień zaczyna się o północy czasu polskiego.',
+  accountDaily:
+    'Ile nowych ogłoszeń może dodać w ciągu dnia jedna zalogowana osoba. Limit dotyczy całego konta, również po zmianie urządzenia.',
+  guestActive:
+    'Ile niewygasłych ogłoszeń gość może mieć jednocześnie na tym urządzeniu. Zwolni miejsce, gdy któreś przestanie być aktywne.',
+  accountActive:
+    'Ile ogłoszeń może być aktywnych jednocześnie na jednym koncie. Obniżenie limitu nie usuwa już opublikowanych ofert.',
+  voteThreshold:
+    'Ile potwierdzeń „Już zabrane” potrzeba, aby ogłoszenie zniknęło z mapy. Niższa wartość przyspiesza usuwanie, ale zwiększa ryzyko pomyłki.',
+  reportDaily:
+    'Ile razy dziennie jedna osoba może zgłosić problem do moderacji. To osobny limit od głosów „Już zabrane”.',
+  radiusKm:
+    'Jak daleko od użytkownika szukać ogłoszeń na mapie. Bez dostępu do lokalizacji nie można odmierzyć tej odległości.',
+  markers:
+    'Ile ogłoszeń pokazać naraz na mapie. Gdy znamy położenie użytkownika, pierwszeństwo mają najbliższe przedmioty.',
+  messageLength:
+    'Ile znaków ze spacjami może mieć jedna wiadomość na czacie. Dłuższy tekst trzeba skrócić lub podzielić.',
+  messagesMinute:
+    'Ile wiadomości jedna osoba może wysłać w ciągu minuty. Po osiągnięciu limitu musi chwilę poczekać.',
+  quietStart:
+    'Od tej godziny radar nie wysyła alertów o nowych przedmiotach. Obowiązuje czas na urządzeniu. Ustaw obie godziny tak samo, aby wyłączyć ciszę.',
+  quietEnd:
+    'Od tej godziny radar znów może powiadamiać. Na przykład cisza od 22 do 8 trwa przez noc do ósmej rano.',
+  alertMinutes:
+    'Ile minut musi upłynąć od poprzedniego alertu radaru do następnego. Większa liczba oznacza mniej powiadomień.',
+  bannerIntervalSeconds:
+    'Ile sekund widać jeden baner przed pokazaniem następnego. Zmianę widać, gdy jest kilka banerów.',
+  adPauseSeconds:
+    'O ile sekund dłużej pokazać ostatni baner przed powrotem do pierwszego. Zero oznacza zwykłe tempo bez dodatkowego czekania.',
+};
+export function parseSettings(raw: string): GlobalSettings | null {
+  try {
+    const data = JSON.parse(raw);
+    return isConfig(data) && Object.keys(data).length === fields.length ? data : null;
+  } catch {
+    return null;
+  }
+}
+export const differences = (a: GlobalSettings, b: GlobalSettings) =>
+  fields.filter(({ key }) => a[key] !== b[key]);
+export const sections: Partial<Record<Field, string>> = {
+  autoExpireHours: 'Ważność i przypomnienia',
+  guestDaily: 'Limity ogłoszeń',
+  voteThreshold: 'Moderacja',
+  radiusKm: 'Mapa',
+  messageLength: 'Czat',
+  quietStart: 'Alerty radaru',
+  bannerIntervalSeconds: 'Banery',
+};
+export const groups = fields.reduce<{ name: string; items: typeof fields }[]>((list, f) => {
+  const name = sections[f.key];
+  if (name) list.push({ name, items: [] });
+  list[list.length - 1].items.push(f);
+  return list;
+}, []);
+export function resetGroup(values: GlobalSettings, source: GlobalSettings, items: typeof fields) {
+  const next = { ...values };
+  for (const { key } of items) next[key] = source[key];
+  return next;
+}

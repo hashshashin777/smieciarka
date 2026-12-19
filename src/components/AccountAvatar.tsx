@@ -10,7 +10,7 @@ export function AccountAvatar({ uri, desktop, color }: Props) {
     return (
       <MaterialCommunityIcons
         name={desktop ? 'account-edit-outline' : 'account-outline'}
-        size={36}
+        size={28.8}
         color={color}
       />
     );
@@ -27,5 +27,5 @@ export function AccountAvatar({ uri, desktop, color }: Props) {
 }
 
 const styles = StyleSheet.create({
-  avatar: { width: 54, height: 54, borderRadius: 27, borderWidth: 3, borderColor: '#BEC3C7' },
+  avatar: { width: 43.2, height: 43.2, borderRadius: 21.6, borderWidth: 2.4, borderColor: '#BEC3C7' },
 });
