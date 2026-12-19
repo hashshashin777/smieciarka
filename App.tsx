@@ -1,3 +1,7 @@
+import { AdminTimeControls } from './src/components/AdminTimeControls';
+import { Modal as ConfigModal } from 'react-native';
+import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalSettings';
+import { guestLimitReached, mapListings, radarAllowed } from './src/utils/globalSettings';
 import { archiveListing as archiveItemInCloud, mergeListingPage, renewListing, renewalFor, type Renewal } from './src/services/listingLifecycle';
 import { WYSTAWKA_HOURS, ODDAM_DAYS, isListingActive } from './src/utils/listingExpiry';
 import { DarkMode, themed } from './src/hooks/useThemeStyles';
@@ -250,7 +254,7 @@ export default function App() {
   const [isNeighborhoodModalVisible, setIsNeighborhoodModalVisible] = useState(false);
 
   // Autoryzacja i konta (Apple, Google, Facebook) + Tryb Gość + Panel Admina
-  const [adminSettings, setAdminSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
+  const [localSettings, setAdminSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
   const [registeredCount, setRegisteredCount] = useState<number | null>(null);
 
   const [notificationsVisible, setNotificationsVisible] = useState(false);
@@ -315,6 +319,12 @@ export default function App() {
     (!post.userId || !hidden.has(post.userId)) &&
     (!post.expiresAt || Date.parse(post.expiresAt) > nowTimestamp)
   ), [allPosts, hidden, nowTimestamp]);
+  const [configVisible, showConfig] = useState(false);
+  const config = useGlobalSettings(currentUser?.id);
+  const adminSettings = React.useMemo(() => ({ ...localSettings, ...config.settings }), [localSettings, config.settings]);
+  const settingsRef = useRef(config.settings);
+  settingsRef.current = config.settings;
+  const lastRadar = useRef(0);
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
   const isChatModalVisibleRef = useRef(isChatModalVisible);
@@ -624,6 +634,9 @@ export default function App() {
             userLocationRef.current
           );
           if (match.matches && match.distanceKm !== null) {
+            const now = new Date();
+            if (!radarAllowed(settingsRef.current, now, lastRadar.current)) return;
+            lastRadar.current = now.getTime();
             await notifyNewRadarItem(newItem, match.distanceKm);
             const updatedLog = await StorageCache.getNotifications();
             setNotificationsLog(updatedLog);
@@ -1195,6 +1208,14 @@ export default function App() {
   // Handlers
   const handleAddItem = async (newItem: PostItem): Promise<boolean> => {
     newItem = {...newItem,authorName: currentUser ? publicName || 'Sąsiad' : 'Gość'};
+    if (!currentUser) {
+      const owned = await StorageCache.getGuestItemTokens();
+      const mine = allItems.filter(it => !it.userId && (owned[it.id] || it.editToken));
+      if (guestLimitReached(mine, Date.now(), config.settings)) {
+        Alert.alert('Limit ogłoszeń gościa', 'Osiągnięto dzienny limit publikacji lub aktywnych ofert.');
+        return false;
+      }
+    }
     let itemToSave = newItem;
     if (isSupabaseConfigured) {
       const res = await insertItemToCloud(newItem);
@@ -1271,7 +1292,7 @@ export default function App() {
       if (updated.status === 'taken') {
         Alert.alert('Ogłoszenie oznaczone jako zabrane');
       } else if (kind === 'vote_taken') {
-        Alert.alert('Głos przyjęty', `Potwierdzenia zabrania: ${updated.takenVotes}/2`);
+        Alert.alert('Głos przyjęty', `Potwierdzenia zabrania: ${updated.takenVotes}/${adminSettings.voteThreshold}`);
       } else {
         Alert.alert('Głos przyjęty', updated.expiresAt
           ? `Termin na serwerze: ${new Date(updated.expiresAt).toLocaleString('pl-PL')}`
@@ -1632,12 +1653,7 @@ export default function App() {
     });
   };
 
-  const handleAdminUpdateBannerInterval = (seconds: number) => {
-    handleUpdateAdminSettings({
-      ...adminSettings,
-      bannerIntervalSeconds: Math.max(1, Math.min(30, Math.round(seconds))),
-    });
-  };
+
 
   const handleAdminResetAllBanners = () => {
     handleUpdateAdminSettings({
@@ -1804,7 +1820,7 @@ export default function App() {
   };
 
   return (
-    <SafeAreaProvider><DarkMode.Provider value={dark}>
+    <SafeAreaProvider><GlobalSettingsContext.Provider value={config.settings}><DarkMode.Provider value={dark}>
       <EmailConfirmationNotice />
       <PasswordRecoveryModal />
       <AccountContext.Provider value={{
@@ -1936,6 +1952,11 @@ export default function App() {
 
         {!isDesktopWeb && (
           <View style={styles.mobileAccountNav}>
+            {config.editable && (
+              <TouchableOpacity style={styles.mobileAccountButton} accessibilityRole="button" accessibilityLabel="Parametry globalne" onPress={() => showConfig(true)}>
+                <MaterialCommunityIcons name="tune" size={24} color="#059669" />
+              </TouchableOpacity>
+            )}
             <TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
               <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>
               <AccountAvatar uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
@@ -1953,6 +1974,7 @@ export default function App() {
         )}
         {isDesktopWeb ? (
           <DesktopWebLayout
+            onOpenConfig={config.editable ? () => showConfig(true) : undefined}
             items={items.filter((i) => isItemActive(i) && !isAuthorBlocked(i.authorName))}
             boardPosts={boardPosts.filter((p) => !isAuthorBlocked(p.authorName))}
             savedItemIds={savedItemIds}
@@ -2061,7 +2083,8 @@ export default function App() {
             isDark={dark}
             adsEnabled={adminSettings.adsEnabled}
             customBanners={adminSettings.customBanners}
-            bannerIntervalSeconds={adminSettings.bannerIntervalSeconds || 4}
+            bannerIntervalSeconds={adminSettings.bannerIntervalSeconds}
+            adPauseSeconds={adminSettings.adPauseSeconds}
           />
         )}
 
@@ -2125,7 +2148,8 @@ export default function App() {
               showAuthControls={adminSettings.accountsEnabled}
               adsEnabled={adminSettings.adsEnabled}
               customBanners={adminSettings.customBanners}
-              bannerIntervalSeconds={3}
+              bannerIntervalSeconds={adminSettings.bannerIntervalSeconds}
+            adPauseSeconds={adminSettings.adPauseSeconds}
               showOnlineBadge={registeredCount !== null}
               onOpenAdmin={() => setIsAdminModalVisible(true)}
               onOpenLogin={adminSettings.accountsEnabled ? () => setIsLoginModalVisible(true) : undefined}
@@ -2138,7 +2162,7 @@ export default function App() {
             />
           ) : viewMode === 'map' ? (
             <MapViewTab
-              items={filteredItems}
+              items={mapListings(filteredItems, userCoords, config.settings)}
               userCoords={userCoords}
               selectedItem={selectedMapItem}
               onSelectItem={setSelectedMapItem}
@@ -2599,7 +2623,20 @@ export default function App() {
 
         {/* Panel Administratora */}
         {currentUser?.id && <AccountNotice key={currentUser.id} />}
+        <ConfigModal visible={configVisible} animationType="slide" onRequestClose={() => showConfig(false)}>
+          <SafeAreaView style={{flex:1, backgroundColor:'#fff'}}>
+            <View style={{width:'100%', maxWidth:640, flex:1, alignSelf:'center', paddingHorizontal:16}}>
+              <TouchableOpacity accessibilityRole="button" style={{paddingVertical:16,alignSelf:'flex-end'}} onPress={() => showConfig(false)}>
+                <Text style={{color:'#047857',fontWeight:'700'}}>Zamknij</Text>
+              </TouchableOpacity>
+              <ScrollView contentContainerStyle={{paddingBottom:30}}>
+                {configVisible && <AdminTimeControls config={config} />}
+              </ScrollView>
+            </View>
+          </SafeAreaView>
+        </ConfigModal>
         <AdminPanelModal
+          config={config}
           visible={isAdminModalVisible}
           onClose={() => setIsAdminModalVisible(false)}
           items={items}
@@ -2627,7 +2664,6 @@ export default function App() {
           onDeleteBoardPost={handleAdminDeleteBoardPost}
           onToggleBlockAuthor={handleAdminToggleBlockAuthor}
           onUpdateBannerImage={handleAdminUpdateBannerImage}
-          onUpdateBannerInterval={handleAdminUpdateBannerInterval}
           onResetAllBanners={handleAdminResetAllBanners}
           onPublishOfficialNotice={handleAdminPublishOfficialNotice}
           onSyncCloud={handleAdminSyncCloud}
@@ -2664,12 +2700,12 @@ export default function App() {
         </Modal>
         </SafeAreaView>
       </View>
-    </DarkMode.Provider></SafeAreaProvider>
+    </DarkMode.Provider></GlobalSettingsContext.Provider></SafeAreaProvider>
   );
 }
 
 const baseStyles = StyleSheet.create({
-  mobileAccountNav: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 12, gap: 4, zIndex: 2 },
+  mobileAccountNav: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', paddingHorizontal: 12, gap: 4, zIndex: 2 },
   mobileAccountButton: { minWidth: 44, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 6 },
   mobileAccountLabel: { fontFamily: APP_FONT, color: '#065F46', fontSize: 13 },
   accountOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#0008' },

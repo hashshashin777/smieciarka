@@ -1,3 +1,4 @@
+import { mapListings, type GlobalSettings } from '../utils/globalSettings';
 import { ListingsMenu } from './ListingsMenu';
 import { AccountAvatar } from './AccountAvatar';
 import {useThemeStyles} from '../hooks/useThemeStyles';
@@ -69,11 +70,12 @@ interface DesktopWebLayoutProps {
   onOpenAuth: () => void;
   onOpenNotifications: () => void;
   onOpenConversation: (conversation: ItemConversation) => void;
+  onOpenConfig?: () => void;
   onOpenAdmin: () => void;
   ecoStats: EcoStats;
   usersCount: number | null;
   userCoords?: { latitude: number; longitude: number } | null;
-  adminSettings: AdminSettings;
+  adminSettings: AdminSettings & GlobalSettings;
   streakDays?: number;
   neighborhoodSettings?: NeighborhoodSettings;
   onOpenNeighborhoodModal?: () => void;
@@ -110,6 +112,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   onOpenAuth,
   onOpenNotifications,
   onOpenConversation,
+  onOpenConfig,
   onOpenAdmin,
   ecoStats,
   usersCount,
@@ -171,20 +174,20 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   // Rotacja banerów na stronie głównej (custom lub domyślne, czas wg adminSettings.bannerIntervalSeconds)
   const [currentBannerIndex, setCurrentBannerIndex] = useState(0);
   const webBanners = useMemo(
-    () => resolveBannerImages('web', adminSettings?.customBanners),
-    [adminSettings?.customBanners]
+    () => resolveBannerImages('web', adminSettings.customBanners),
+    [adminSettings.customBanners]
   );
 
   useEffect(() => {
     if (webBanners.length <= 1) return;
 
-    const intervalMs = Math.max(1, adminSettings?.bannerIntervalSeconds || 4) * 1000;
+    const intervalMs = Math.max(1, adminSettings.bannerIntervalSeconds + (currentBannerIndex === webBanners.length - 1 ? adminSettings.adPauseSeconds : 0)) * 1000;
     const bannerTimer = setInterval(() => {
       setCurrentBannerIndex((prev) => (prev + 1) % webBanners.length);
     }, intervalMs);
 
     return () => clearInterval(bannerTimer);
-  }, [webBanners, adminSettings?.bannerIntervalSeconds]);
+  }, [webBanners, currentBannerIndex, adminSettings.bannerIntervalSeconds, adminSettings.adPauseSeconds]);
 
   const handleSearchSubmit = () => {
     onSearchChange(localSearch);
@@ -367,6 +370,11 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 />
               </TouchableOpacity>
 
+              {onOpenConfig && (
+                <TouchableOpacity style={linkStyle} accessibilityRole="button" accessibilityLabel="Parametry globalne" onPress={onOpenConfig}>
+                  <MaterialCommunityIcons name="tune" size={24} color="#FFFFFF" />
+                </TouchableOpacity>
+              )}
               {/* Admin Pill (dla roli admin) */}
               {currentUser?.role === 'admin' && (
                 <TouchableOpacity
@@ -1128,7 +1136,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 <View style={styles.mapIframeContainer}>
                   {Platform.OS === 'web' ? (
                     <WebLeafletMap
-                      items={displayedItems}
+                      items={mapListings(displayedItems, userCoords, adminSettings)}
                       onSelectItem={(item) => {
                         if (item) onOpenDetail(item);
                       }}

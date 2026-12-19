@@ -1,3 +1,4 @@
+import { useSettings } from '../hooks/useGlobalSettings';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -54,6 +55,7 @@ interface ThreadProps {
 
 function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadProps) {
   const styles=useThemeStyles(baseStyles);
+  const globalConfig = useSettings();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [conversation, setConversation] = useState<ItemConversation | null>(null);
   const [messages, setMessages] = useState<ItemMessage[]>([]);
@@ -117,6 +119,10 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
     const text = draft.trim();
     const target: ChatTarget | null = itemId && (attach || !activeId) ? { itemId } : activeId ? { conversationId: activeId } : null;
     if (!text || loading || loadError || sendingRef.current || !target) return;
+    if (text.length > globalConfig.messageLength) {
+      setSendError(`Limit wiadomości: ${globalConfig.messageLength} znaków.`);
+      return;
+    }
     sendingRef.current = true;
     setSending(true);
     setSendError(null);
@@ -193,7 +199,7 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
           onChangeText={setDraft}
           placeholder="Napisz prywatną wiadomość…"
           placeholderTextColor="#64748B"
-          maxLength={1000}
+          maxLength={globalConfig.messageLength}
           editable={canSend}
           returnKeyType="send"
           onSubmitEditing={() => void send()}

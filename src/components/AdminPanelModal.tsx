@@ -1,3 +1,4 @@
+import type { ConfigPanel } from '../hooks/useGlobalSettings';
 import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -39,6 +40,7 @@ import { AdminAuditTab } from './AdminAuditTab';
 type AdminTab = 'accounts' | 'stats' | 'moderation' | 'notices' | 'audit' | 'settings';
 
 interface AdminPanelModalProps {
+  config: ConfigPanel;
   visible: boolean;
   onClose: () => void;
   items: PostItem[];
@@ -63,7 +65,6 @@ interface AdminPanelModalProps {
   onDeleteBoardPost: (postId: string) => void;
   onToggleBlockAuthor: (authorName: string) => void;
   onUpdateBannerImage: (slotId: BannerSlotId, uri: string | string[] | null) => void;
-  onUpdateBannerInterval?: (seconds: number) => void;
   onResetAllBanners: () => void;
   onPublishOfficialNotice: (title: string, content: string) => void;
   onSyncCloud: () => Promise<number>;
@@ -95,6 +96,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   neighborhoodSettings,
   adminSettings,
   realOnlineCount = null,
+  config,
   onUpdateAdminSettings,
   onOpenItemDetail,
   onUpdateItem,
@@ -107,7 +109,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onDeleteBoardPost,
   onToggleBlockAuthor,
   onUpdateBannerImage,
-  onUpdateBannerInterval,
   onResetAllBanners,
   onPublishOfficialNotice,
   onSyncCloud,
@@ -696,7 +697,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       bannerIntervalSeconds={adminSettings.bannerIntervalSeconds || 4}
                       adsEnabled={adminSettings.adsEnabled}
                       onUpdateBannerImage={onUpdateBannerImage}
-                      onUpdateBannerInterval={onUpdateBannerInterval}
                       onResetAllBanners={onResetAllBanners}
                     />
 
@@ -853,10 +853,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         />
                       </View>
 
-                      <AdminTimeControls
-                        settings={adminSettings}
-                        save={values => onUpdateAdminSettings({ ...adminSettings, ...values })}
-                      />
+                      <AdminTimeControls config={config} />
                     </View>
 
                     <Text style={styles.sectionTitle}>Narzędzia serwisowe</Text>

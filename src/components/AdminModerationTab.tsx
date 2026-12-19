@@ -1,3 +1,4 @@
+import { useSettings } from '../hooks/useGlobalSettings';
 import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -396,6 +397,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
   };
 
   // Obsługa akcji zbiorczych (ADM-03)
+  const globalConfig = useSettings();
   const handleBulkAction = async (action: 'restore' | 'archive' | 'delete') => {
     if (selectedIds.length === 0) return;
 
@@ -1362,7 +1364,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
 
                     {item.takenVotes > 0 && active && (
                       <View style={styles.flaggedTag}>
-                        <Text style={styles.flaggedTagText}>⚠️ {item.takenVotes}/2</Text>
+                        <Text style={styles.flaggedTagText}>⚠️ {item.takenVotes}/{globalConfig.voteThreshold}</Text>
                       </View>
                     )}
 

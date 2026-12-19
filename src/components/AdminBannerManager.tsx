@@ -13,7 +13,6 @@ import {
   Modal,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Slider from '@react-native-community/slider';
 import * as ImagePicker from 'expo-image-picker';
 import { isSupabaseConfigured, uploadPhotoToStorage } from '../services/supabase';
 import {
@@ -42,7 +41,6 @@ interface AdminBannerManagerProps {
   bannerIntervalSeconds?: number;
   adsEnabled: boolean;
   onUpdateBannerImage: (slotId: BannerSlotId, uri: string | string[] | null) => void;
-  onUpdateBannerInterval?: (seconds: number) => void;
   onResetAllBanners: () => void;
 }
 
@@ -51,7 +49,6 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
   bannerIntervalSeconds = 4,
   adsEnabled,
   onUpdateBannerImage,
-  onUpdateBannerInterval,
   onResetAllBanners,
 }) => {
   const [urlDrafts, setUrlDrafts] = useState<Partial<Record<BannerSlotId, string>>>({});
@@ -352,72 +349,7 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
         </View>
       )}
 
-      {/* 1. SEKCJA SUWAKA CZASU WYŚWIETLANIA OBRAZU */}
-      <View style={styles.sliderCard}>
-        <View style={styles.sliderHeaderRow}>
-          <View style={styles.sliderIconCircle}>
-            <MaterialCommunityIcons name="timer-sand" size={20} color="#059669" />
-          </View>
-          <View style={styles.flexOne}>
-            <Text style={styles.sliderTitle}>Czas rotacji slajdów</Text>
-            <Text style={styles.sliderSub}>
-              Określ, co ile sekund zmienia się baner w aplikacji mobilnej i na stronie WWW.
-            </Text>
-          </View>
-          <View style={styles.sliderBadge}>
-            <Text style={styles.sliderBadgeText}>{bannerIntervalSeconds} s</Text>
-          </View>
-        </View>
-
-        <View style={styles.sliderContainer}>
-          <Slider
-            style={styles.sliderTrack}
-            minimumValue={2}
-            maximumValue={15}
-            step={1}
-            value={bannerIntervalSeconds}
-            onValueChange={(val) => {
-              if (onUpdateBannerInterval) {
-                onUpdateBannerInterval(val);
-              }
-            }}
-            minimumTrackTintColor="#10B981"
-            maximumTrackTintColor="#CBD5E1"
-            thumbTintColor="#059669"
-          />
-          <View style={styles.sliderLabelsRow}>
-            <Text style={styles.sliderMinMaxLabel}>2 sekundy</Text>
-            <Text style={styles.sliderCurrentHint}>
-              {bannerIntervalSeconds === 4 ? '4s (zalecane domyślne)' : `${bannerIntervalSeconds} sekundy`}
-            </Text>
-            <Text style={styles.sliderMinMaxLabel}>15 sekund</Text>
-          </View>
-        </View>
-
-        <View style={styles.quickStepRow}>
-          {[2, 3, 4, 5, 8, 10].map((sec) => (
-            <TouchableOpacity
-              key={sec}
-              style={[
-                styles.quickStepBtn,
-                bannerIntervalSeconds === sec && styles.quickStepBtnActive,
-              ]}
-              onPress={() => onUpdateBannerInterval && onUpdateBannerInterval(sec)}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.quickStepText,
-                  bannerIntervalSeconds === sec && styles.quickStepTextActive,
-                ]}
-              >
-                {sec}s {sec === 4 ? '★' : ''}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
+      <Text style={styles.sliderSub}>Rotację banerów ustawisz w sekcji System → Parametry globalne.</Text>
       {/* 2. NAGŁÓWEK LISTY SLOTÓW BANERÓW */}
       <View style={styles.headerRow}>
         <Text style={styles.sectionTitle}>Obrazy banerów reklamowych ({BANNER_SLOTS.length})</Text>

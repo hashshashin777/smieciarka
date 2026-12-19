@@ -1,56 +1,66 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Slider from '@react-native-community/slider';
-import { readTimes, timeControls, timeDefaults, type TimeKey, type TimeSettings } from '../utils/timeSettings';
+import { defaults, fields, type Field } from '../utils/globalSettings';
+import type { ConfigPanel } from '../hooks/useGlobalSettings';
 
-type Props = { settings: TimeSettings; save: (values: TimeSettings) => void };
+const headings: Record<string,string> = {
+  autoExpireHours: 'Ważność i przypomnienia', guestDaily: 'Limity ogłoszeń', voteThreshold: 'Moderacja',
+  radiusKm: 'Mapa', messageLength: 'Czat', quietStart: 'Alerty radaru', bannerIntervalSeconds: 'Banery',
+};
 
-export function AdminTimeControls({ settings, save }: Props) {
-  const [values, setValues] = useState(() => readTimes(settings));
-  const changed = timeControls.some(({ key }) => values[key] !== settings[key]);
-  const change = (key: TimeKey, value: number) =>
-    setValues(prev => ({ ...prev, [key]: Math.round(value) }));
-
+export function AdminTimeControls({ config }: { config: ConfigPanel }) {
+  const { settings, revision, editable, online } = config;
+  const [draft, setDraft] = useState<{values: typeof settings; version: number} | null>(null);
+  const [busy, setBusy] = useState(false);
+  const values = draft?.values ?? settings;
+  const stale = draft !== null && draft.version !== revision;
+  const changed = fields.some(({key}) => settings[key] !== values[key]);
+  const locked = !editable || !online || busy || stale;
+  const change = (key: Field, value: number) => {
+    if (!locked) setDraft(prev => ({values: {...(prev?.values ?? settings), [key]: Math.round(value)}, version:revision}));
+  };
   return (
     <View style={styles.box}>
-      <Text style={styles.title}>Czas ogłoszeń i przypomnienia</Text>
-      <Text style={styles.note}>Na tym urządzeniu. Nowe czasy dotyczą kolejnych publikacji, przywróceń i przedłużeń. Zapisane terminy pozostają bez zmian.</Text>
-      {timeControls.map(({ key, label, max, unit }) => {
+      <Text style={styles.title}>Parametry globalne · v{revision}</Text>
+      <Text style={styles.note}>{!online ? 'Brak połączenia z konfiguracją.' : !editable ? 'Tylko podgląd. Zaloguj się na konto uprawnione do edycji.' : stale ? 'Nowsza wersja na serwerze. Cofnij zmiany i sprawdź wartości.' : 'WWW, Android i iOS · aktualizacja w ciągu minuty przy aktywnym połączeniu. Zapisane terminy pozostają bez zmian.'}</Text>
+      {fields.map(({ key, label, min, max, unit }) => {
         const value = values[key];
         const text = value + ' ' + (unit === 'dni' && value === 1 ? 'dzień' : unit);
         return (
           <View key={key} style={styles.group}>
+            {headings[key] && <Text style={styles.title}>{headings[key]}</Text>}
             <View style={styles.row}>
               <Text style={styles.label}>{label}</Text>
               <Text style={styles.value}>{text}</Text>
             </View>
             <View style={styles.row}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Zmniejsz: ' + label}
-                style={styles.step} disabled={value <= 1} onPress={() => change(key, value - 1)}>
+                style={styles.step} disabled={locked || value <= min} onPress={() => change(key, value - 1)}>
                 <Text style={styles.symbol}>−</Text>
               </TouchableOpacity>
-              <Slider style={styles.track} minimumValue={1} maximumValue={max} step={1}
+              <Slider style={styles.track} disabled={locked} minimumValue={min} maximumValue={max} step={1}
                 value={value} onValueChange={n => change(key, n)}
-                accessibilityLabel={label} accessibilityValue={{ min: 1, max, now: value, text }}
+                accessibilityLabel={label} accessibilityValue={{ min, max, now: value, text }}
                 minimumTrackTintColor="#047857" maximumTrackTintColor="#CBD5E1" thumbTintColor="#047857" />
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Zwiększ: ' + label}
-                style={styles.step} disabled={value >= max} onPress={() => change(key, value + 1)}>
+                style={styles.step} disabled={locked || value >= max} onPress={() => change(key, value + 1)}>
                 <Text style={styles.symbol}>+</Text>
               </TouchableOpacity>
             </View>
-            <Text style={styles.note}>Zakres 1–{max} {unit} · standard {timeDefaults[key]} {unit}</Text>
+            <Text style={styles.note}>Zakres {min}–{max} {unit} · standard {defaults[key]} {unit}</Text>
           </View>
         );
       })}
-      <TouchableOpacity accessibilityRole="button" disabled={!changed}
-        style={[styles.save, !changed && styles.inactive]} onPress={() => save(values)}>
-        <Text style={styles.white}>{changed ? 'Zapisz ustawienia czasu' : 'Brak zmian do zapisania'}</Text>
+      <TouchableOpacity accessibilityRole="button" disabled={locked || !changed}
+        style={[styles.save, (locked || !changed) && styles.inactive]} onPress={async () => { setBusy(true); try { if (await config.save(values, revision)) setDraft(null); } finally { setBusy(false); } }}>
+        <Text style={styles.white}>{changed ? 'Zapisz dla wszystkich' : 'Brak zmian do zapisania'}</Text>
       </TouchableOpacity>
       <View style={styles.row}>
-        <TouchableOpacity accessibilityRole="button" onPress={() => setValues(readTimes(settings))}>
+        <TouchableOpacity accessibilityRole="button" onPress={() => setDraft(null)}>
           <Text style={styles.link}>Cofnij zmiany</Text>
         </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" onPress={() => setValues({ ...timeDefaults })}>
+        <TouchableOpacity accessibilityRole="button" disabled={locked} onPress={() => setDraft({ values: defaults, version: revision })}>
           <Text style={styles.link}>Przywróć domyślne</Text>
         </TouchableOpacity>
       </View>

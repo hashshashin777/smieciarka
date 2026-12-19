@@ -1,3 +1,4 @@
+import { useSettings } from '../hooks/useGlobalSettings';
 import { listingExpiryMs } from '../utils/listingExpiry';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useEffect, useState } from 'react';
@@ -67,6 +68,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isVoting, setIsVoting] = useState(false);
   const [failedPhotos, setFailedPhotos] = useState<Record<string, boolean>>({});
+  const globalConfig = useSettings();
   const [isOwner, setIsOwner] = useState(false);
 
   useWebModalEscape(visible, onClose);
@@ -504,16 +506,16 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   >
                     <MaterialCommunityIcons name="check" size={18} color="#DC2626" />
                     <Text style={[styles.voteBtnText, { color: '#DC2626' }]}>
-                      {item.takenVotes === 1 ? 'Potwierdź brak (1/2)' : 'Już zabrane'}
+                      {item.takenVotes > 0 ? `Potwierdź brak (${item.takenVotes}/${globalConfig.voteThreshold})` : 'Już zabrane'}
                     </Text>
                   </TouchableOpacity>
                 </View>
 
-                {item.takenVotes === 1 && (
+                {item.takenVotes > 0 && (
                   <View style={styles.takenWarningBox}>
                     <MaterialCommunityIcons name="alert-circle" size={18} color="#D97706" />
                     <Text style={styles.takenWarningText}>
-                      Jeden użytkownik zgłosił, że przedmiot mógł zostać już zabrany (1/2 potwierdzeń). Jeśli wciąż stoi, kliknij „Jeszcze stoi”!
+                      Zgłoszenia zabrania: {item.takenVotes}/{globalConfig.voteThreshold}. Jeśli wciąż stoi, kliknij „Jeszcze stoi”!
                     </Text>
                   </View>
                 )}

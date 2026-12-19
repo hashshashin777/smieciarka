@@ -380,6 +380,9 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
   });
 
   if (error) {
+    if (error.message.includes('listing_daily_limit') || error.message.includes('listing_active_limit')) {
+      return fail('VALIDATION', 'Osiągnięto limit dzienny lub aktywnych ogłoszeń.');
+    }
     return fail('NETWORK', STRINGS_PL.errors.network, error);
   }
 
@@ -458,6 +461,7 @@ export async function reportItemInCloud(
   });
 
   if (error) {
+    if (error.message === 'report_daily_limit') return fail('VALIDATION', 'Osiągnięto dzienny limit zgłoszeń.');
     return fail('NETWORK', 'Nie udało się zapisać zgłoszenia w chmurze.', error);
   }
 
