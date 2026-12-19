@@ -6,8 +6,8 @@ const now = Date.parse('2026-03-15T23:05:00Z');
 const offer = { id: 'one', location: point, status: 'active', createdAt: new Date(now).toISOString() } as PostItem;
 
 describe('global configuration', () => {
-  it('requires all 53 controls, with valid defaults', () => {
-    expect(fields).toHaveLength(53);
+  it('requires all 60 controls, with valid defaults', () => {
+    expect(fields).toHaveLength(60);
     expect(isConfig(defaults)).toBe(true);
     expect(isConfig({})).toBe(false);
   });

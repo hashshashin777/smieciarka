@@ -1,3 +1,4 @@
+import { BookingPanel } from './BookingPanel';
 import {AvailabilityBadge} from './AvailabilityBadge';
 import { useSettings } from '../hooks/useGlobalSettings';
 import { listingExpiryMs } from '../utils/listingExpiry';
@@ -524,6 +525,10 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
               </View>
             )}
 
+            {visible && !isWystawka && accountsEnabled && item.userId && item.status==='active' && !countdown.isExpired && (
+              currentUser ? <BookingPanel key={item.id+currentUser.id} id={item.id} onDone={onClose}/> :
+              globalConfig.bookingOn===1 && <Text>Zaloguj się, aby zarezerwować ten przedmiot.</Text>
+            )}
             {/* Przycisk czatu / wiadomości o wystawce (Konta służą do wiadomości) */}
             <TouchableOpacity
               style={styles.chatActionBtn}

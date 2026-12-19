@@ -2,6 +2,13 @@ import type { PostItem } from '../types';
 import { calculateDistance } from './helpers';
 
 export const defaults = {
+bookingOn: 1,
+bookingHours: 24,
+bookingLimit: 3,
+bookingReply: 12,
+bookingAuto: 1,
+missLimit: 3,
+missDays: 7,
 warnLimit: 3,
 hideReports: 3,
 firstHours: 24,
@@ -105,6 +112,13 @@ export const fields: {key: Field; min: number; max: number; label: string; unit:
 {"key":"showDistance","min":0,"max":1,"label":"Pokazuj odległość do przedmiotu","unit":""},
   { key: 'radiusKm', min: 1, max: 100, label: 'Promień mapy od pozycji GPS', unit: 'km' },
   { key: 'markers', min: 10, max: 100, label: 'Znaczniki na mapie', unit: 'szt.' },
+{"key":"bookingOn","min":0,"max":1,"label":"Przyjmuj rezerwacje „Oddam”","unit":""},
+{"key":"bookingHours","min":1,"max":168,"label":"Czas na odbiór","unit":"h"},
+{"key":"bookingLimit","min":1,"max":20,"label":"Aktywne rezerwacje na konto","unit":"szt."},
+{"key":"bookingReply","min":1,"max":72,"label":"Czas na potwierdzenie","unit":"h"},
+{"key":"bookingAuto","min":0,"max":1,"label":"Anuluj po upływie terminu","unit":""},
+{"key":"missLimit","min":1,"max":10,"label":"Nieodebrane przedmioty do ograniczenia","unit":"szt."},
+{"key":"missDays","min":1,"max":90,"label":"Przerwa w rezerwowaniu","unit":"dni"},
   { key: 'messageLength', min: 10, max: 1000, label: 'Długość wiadomości', unit: 'zn.' },
   { key: 'messagesMinute', min: 1, max: 60, label: 'Wiadomości na minutę', unit: 'szt.' },
   { key: 'quietStart', min: 0, max: 23, label: 'Cisza od (czas lokalny)', unit: 'h' },

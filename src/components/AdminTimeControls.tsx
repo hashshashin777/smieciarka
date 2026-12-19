@@ -15,6 +15,7 @@ const sections: Record<string, string> = {
   limits: 'Limity ogłoszeń',
   map: 'Mapa',
   safety: 'Moderacja',
+  booking: 'Rezerwacje',
   chat: 'Czat',
   alerts: 'Alerty radaru',
   ads: 'Banery',

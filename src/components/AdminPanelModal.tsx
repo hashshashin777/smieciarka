@@ -36,7 +36,7 @@ import { AdminModerationTab } from './AdminModerationTab';
 import { AdminBannerManager } from './AdminBannerManager';
 import { AdminAuditTab } from './AdminAuditTab';
 
-type AdminTab = 'stats' | 'listings' | 'times' | 'availability' | 'accounts' | 'limits' | 'map' | 'moderation' | 'safety' | 'chat' | 'alerts' | 'messages' | 'ads' | 'notices' | 'features' | 'versions' | 'history' | 'audit' | 'settings';
+type AdminTab = 'stats' | 'listings' | 'times' | 'availability' | 'accounts' | 'limits' | 'map' | 'moderation' | 'safety' | 'booking' | 'chat' | 'alerts' | 'messages' | 'ads' | 'notices' | 'features' | 'versions' | 'history' | 'audit' | 'settings';
 
 interface AdminPanelModalProps {
   config: ConfigPanel;
@@ -82,6 +82,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialComm
   { id: 'map', label: 'Mapa i lokalizacja', icon: 'map-outline' },
   { id: 'moderation', label: 'Moderacja treści', icon: 'shield-check-outline' },
   { id: 'safety', label: 'Zasady moderacji', icon: 'shield-outline' },
+  { id: 'booking', label: 'Rezerwacje', icon: 'calendar-check-outline' },
   { id: 'chat', label: 'Czat', icon: 'chat-outline' },
   { id: 'alerts', label: 'Powiadomienia', icon: 'bell-outline' },
   { id: 'messages', label: 'Komunikaty systemowe', icon: 'bullhorn-outline' },

@@ -1,6 +1,13 @@
 import { fields, isConfig, type Field, type GlobalSettings } from './globalSettings';
 
 export const help: Record<Field, string> = {
+bookingOn: "Zalogowani mogą zarezerwować przedmiot od innego konta. Po wyłączeniu nadal można dokończyć lub anulować wcześniejsze rezerwacje.",
+bookingHours: "Od chwili potwierdzenia przez oddającego tyle godzin pozostaje na odbiór. Termin nie przekroczy końca ogłoszenia.",
+bookingLimit: "Tyle przedmiotów jedna osoba może jednocześnie rezerwować. Wliczamy także prośby czekające na odpowiedź.",
+bookingReply: "Tyle godzin ma autor na przyjęcie nowej prośby. Po terminie może ona zostać automatycznie anulowana bez kary dla odbierającego.",
+bookingAuto: "Po upływie czasu na odpowiedź lub odbiór przedmiot znów można zarezerwować. Po wyłączeniu uczestnicy sami zamykają rezerwację.",
+missLimit: "Po tylu nieodebranych przedmiotach zgłoszonych przez oddających konto traci czasowo możliwość nowych rezerwacji. Sam upływ czasu nie nalicza kary.",
+missDays: "Po przekroczeniu limitu nieodebranych przedmiotów tyle dni trzeba odczekać przed kolejną rezerwacją. Pozostałe funkcje konta działają.",
 warnLimit: "Po tylu ostrzeżeniach od ostatniego ograniczenia konto traci czasowo możliwość publikowania, głosowania i pisania.",
 hideReports: "Gdy tyle różnych zalogowanych kont zgłosi ofertę, znika ona do decyzji moderatora. Goście mogą zgłaszać, ale nie decydują o ukryciu.",
 firstHours: "Po pierwszym przekroczeniu progu ostrzeżeń konto przez tyle godzin może tylko czytać i zgłaszać problemy.",
@@ -93,6 +100,7 @@ confirmAfterHours: 'Dostępność przedmiotów',
   guestDaily: 'Limity ogłoszeń',
   warnLimit: 'Moderacja',
   searchKm: 'Mapa',
+  bookingOn: 'Rezerwacje',
   messageLength: 'Czat',
   quietStart: 'Alerty radaru',
   bannerIntervalSeconds: 'Banery',
