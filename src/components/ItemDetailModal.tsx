@@ -126,7 +126,6 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
     setIsVoting(true);
     try {
       await onVoteStillThere(item.id);
-      Alert.alert('Dziękujemy!', 'Potwierdzono, że wystawka wciąż jest dostępna.');
     } finally {
       setIsVoting(false);
     }
@@ -371,7 +370,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   </Text>
                   <Text style={styles.countdownBoxSub}>
                     {countdown.isExpired
-                      ? 'To ogłoszenie wygasło. Autor lub moderator może je przedłużyć.'
+                      ? 'To ogłoszenie wygasło. Autor lub moderator może je przywrócić.'
                       : 'Zegar odlicza czas do wygaśnięcia od momentu wystawienia ogłoszenia.'}
                   </Text>
                 </View>
@@ -480,7 +479,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   </Text>
                 </View>
                 <Text style={styles.statusBoxDesc}>
-                  Potwierdź obecność, aby przedłużyć widoczność wystawki o 2 godziny.
+                  Potwierdź, jeśli przedmiot nadal jest na miejscu.
                 </Text>
                 <View style={styles.voteRow}>
                   <TouchableOpacity
@@ -563,10 +562,10 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                       style={styles.ownerArchiveBtn}
                       onPress={() => void onExtendOddam(item.id)}
                       accessibilityRole="button"
-                      accessibilityLabel="Przedłuż ogłoszenie o 14 dni"
+                      accessibilityLabel={item.status === 'expired' || countdown.isExpired ? 'Przywróć ogłoszenie' : 'Przedłuż ogłoszenie o 2 godziny'}
                     >
                       <MaterialCommunityIcons name="clock-plus-outline" size={16} color="#047857" />
-                      <Text style={styles.ownerArchiveBtnText}>Przedłuż o 14 dni</Text>
+                      <Text style={styles.ownerArchiveBtnText}>{item.status === 'expired' || countdown.isExpired ? 'Przywróć' : 'Przedłuż o 2 godziny'}</Text>
                     </TouchableOpacity>
                   )}
                   {item.status === 'active' && onArchiveItem && (

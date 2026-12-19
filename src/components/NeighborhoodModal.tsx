@@ -379,7 +379,7 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
                 <View style={{ flex: 1, marginRight: 12 }}>
                   <Text style={styles.toggleTitle}>Przypomnienia o wygasających „Oddam”</Text>
                   <Text style={styles.toggleSub}>
-                    Alert 24h przed końcem ważności z opcją przedłużenia o 14 dni jednym kliknięciem
+                    Alert 24h przed końcem ważności z opcją przedłużenia o 2 godziny jednym kliknięciem
                   </Text>
                 </View>
                 <Switch

@@ -1,4 +1,5 @@
-import { WYSTAWKA_HOURS, ODDAM_DAYS, listingDeadline, isListingActive } from './src/utils/listingExpiry';
+import { mergeListingPage, renewListing, renewalFor, type Renewal } from './src/services/listingLifecycle';
+import { WYSTAWKA_HOURS, ODDAM_DAYS, isListingActive } from './src/utils/listingExpiry';
 import { DarkMode, themed } from './src/hooks/useThemeStyles';
 import { router, Slot } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -87,7 +88,7 @@ import {
   isDistanceInNeighborhood,
 } from './src/services/storageCache';
 import {
-  ACTION_EXTEND_14_DAYS,
+  ACTION_EXTEND_TWO_HOURS,
   cancelOddamExpiryReminder,
   formatRadarSummary,
   matchesRadarCriteria,
@@ -104,8 +105,6 @@ import {
   insertItemToCloud,
   voteStillThereInCloud,
   voteTakenInCloud,
-  restoreItemInCloud,
-  extendOddamItemInCloud,
   archiveItemInCloud,
   deleteItemFromCloud,
   reportItemInCloud,
@@ -411,6 +410,21 @@ export default function App() {
     await StorageCache.replacePendingSyncQueue(remaining);
   }, []);
 
+  const refreshVersion = useRef(0);
+  const applyListingPage = useCallback(async (page: PostItem[], version: number) => {
+    const queue = await StorageCache.getPendingSyncQueue();
+    if (version !== refreshVersion.current) return;
+    const pending = queue.flatMap(action => action.kind === 'insert_item' ? [action.payload] : []);
+    const next = mergeListingPage(page, pending);
+    // An absent ID on a full page may be outside the 100-row window.
+    const current = (prev: PostItem | null) =>
+      prev && (next.find(item => item.id === prev.id) ?? (page.length >= 100 ? prev : null));
+    setDetailItem(current);
+    setSelectedMapItem(current);
+    setItems(next);
+    await StorageCache.saveCachedItems(next);
+  }, []);
+
   const syncFromCloud = useCallback(async () => {
     if (!isSupabaseConfigured) {
       setCloudLoadError(null);
@@ -419,6 +433,7 @@ export default function App() {
 
     await flushPendingSyncQueue();
 
+    const version = ++refreshVersion.current;
     const [itemsRes, boardRes] = await Promise.all([
       fetchItemsFromCloud(),
       BoardRepository.fetchAll(),
@@ -426,10 +441,7 @@ export default function App() {
 
     if (itemsRes.ok) {
       setCloudLoadError(null);
-      if (itemsRes.data.length > 0) {
-        setItems(itemsRes.data);
-        StorageCache.saveCachedItems(itemsRes.data);
-      }
+      await applyListingPage(itemsRes.data, version);
     } else if (itemsRes.error.code === 'NETWORK') {
       setCloudLoadError(itemsRes.error.message);
     }
@@ -438,7 +450,7 @@ export default function App() {
       setBoardPosts(boardRes.data);
       StorageCache.saveCachedBoardPosts(boardRes.data);
     }
-  }, [flushPendingSyncQueue]);
+  }, [applyListingPage, flushPendingSyncQueue]);
 
   const handleRefreshCloud = useCallback(async () => {
     setIsCloudRefreshing(true);
@@ -461,56 +473,65 @@ export default function App() {
 
   useDeepLinks(handleOpenItemById);
 
-  const handleExtendOddam14Days = useCallback(async (itemId: string) => {
+  const pendingChanges = useRef(new Set<string>());
+
+  const applyServerItem = useCallback((item: PostItem) => {
+    refreshVersion.current += 1;
+    const replace = (old: PostItem) => old.id === item.id ? item : old;
+    setItems((prev) => {
+      const next = prev.map(replace);
+      StorageCache.saveCachedItems(next);
+      return next;
+    });
+    setDetailItem((prev) => prev && replace(prev));
+    setSelectedMapItem((prev) => prev && replace(prev));
+  }, []);
+
+  const changeDeadline = useCallback(async (item: PostItem, action: Renewal) => {
+    if (pendingChanges.current.has(item.id)) return false;
+    pendingChanges.current.add(item.id);
+    try {
+      const result = await renewListing(item, action, adminSettings);
+      if (result.ok) {
+        applyServerItem(result.data);
+        return true;
+      }
+      const fresh = await fetchSingleItemFromCloud(item.id);
+      if (fresh.ok && fresh.data) applyServerItem(fresh.data);
+      return false;
+    } catch {
+      return false;
+    } finally {
+      pendingChanges.current.delete(item.id);
+    }
+  }, [adminSettings, applyServerItem]);
+
+  const handleExtendOddam = useCallback(async (itemId: string, reminderExpiry?: string) => {
+    const item = itemsRef.current.find((it) => it.id === itemId);
+    if (!item || item.type !== 'oddam' || item.status === 'taken' ||
+        (reminderExpiry && reminderExpiry !== item.expiresAt)) {
+      Alert.alert('Ogłoszenie się zmieniło', 'Otwórz aktualne ogłoszenie i sprawdź jego termin.');
+      return;
+    }
+    const action = renewalFor(item, Date.now(), adminSettings);
+    if (reminderExpiry && action !== 'extend') {
+      Alert.alert('Ogłoszenie wygasło', 'Otwórz szczegóły, aby zdecydować o przywróceniu.');
+      return;
+    }
+    if (pendingChanges.current.has(itemId)) return;
     setExtendingItemId(itemId);
     try {
-      const res = await extendOddamItemInCloud(itemId, 14);
-      if (!res.ok) {
-        Alert.alert('Błąd', 'Nie udało się przedłużyć ogłoszenia. Spróbuj ponownie.');
-        return;
+      if (await changeDeadline(item, action)) {
+        Alert.alert(action === 'extend' ? 'Przedłużono o 2 godziny' : 'Przywrócono ogłoszenie');
+      } else {
+        Alert.alert('Nie potwierdzono zmiany', 'Sprawdź połączenie i aktualny termin ogłoszenia.');
       }
-      const nextExpiresAt = res.data.expiresAt;
-      let updatedTarget: PostItem | null = null;
-      setItems((prev) => {
-        const next = prev.map((it) => {
-          if (it.id !== itemId) return it;
-          updatedTarget = {
-            ...it,
-            status: 'active',
-            expiresAt: nextExpiresAt,
-            durationDays: 14,
-          };
-          return updatedTarget;
-        });
-        StorageCache.saveCachedItems(next);
-        return next;
-      });
-      setDetailItem((prev) =>
-        prev && prev.id === itemId
-          ? { ...prev, status: 'active', expiresAt: nextExpiresAt, durationDays: 14 }
-          : prev
-      );
-      setSelectedMapItem((prev) =>
-        prev && prev.id === itemId
-          ? { ...prev, status: 'active', expiresAt: nextExpiresAt, durationDays: 14 }
-          : prev
-      );
-      if (updatedTarget) {
-        await scheduleOddamExpiryReminder(
-          updatedTarget,
-          neighborhoodSettingsRef.current.expiryAlertsEnabled !== false
-        );
-      }
-      Alert.alert(
-        'Przedłużono o 14 dni! ⏳',
-        'Twoje ogłoszenie „Oddam” jest ponownie aktywne przez kolejne 14 dni.'
-      );
     } finally {
       setExtendingItemId(null);
     }
-  }, []);
+  }, [adminSettings, changeDeadline]);
 
-  // Rejestracja powiadomień Push + obsługa kliknięcia powiadomienia / akcji "Przedłuż o 14 dni"
+  // Rejestracja powiadomień Push + obsługa kliknięcia powiadomienia / akcji "Przedłuż o 2 godziny"
   useEffect(() => {
     StorageCache.getNotifications().then(setNotificationsLog).catch(() => {});
   }, []);
@@ -534,7 +555,7 @@ export default function App() {
 
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as
-        | { kind?: string; itemId?: string; conversationId?: string; recipientId?: string }
+        | { kind?: string; itemId?: string; expiresAt?: string; conversationId?: string; recipientId?: string }
         | undefined;
       if (data?.kind === 'chat_message') {
         if (typeof data.conversationId === 'string' && data.recipientId === currentUserRef.current?.id) {
@@ -545,8 +566,8 @@ export default function App() {
       const itemId = typeof data?.itemId === 'string' ? data.itemId : null;
       if (!itemId) return;
 
-      if (response.actionIdentifier === ACTION_EXTEND_14_DAYS) {
-        void handleExtendOddam14Days(itemId);
+      if (response.actionIdentifier === ACTION_EXTEND_TWO_HOURS && typeof data?.expiresAt === 'string') {
+        void handleExtendOddam(itemId, data.expiresAt);
         return;
       }
 
@@ -556,7 +577,7 @@ export default function App() {
     return () => {
       subscription.remove();
     };
-  }, [handleExtendOddam14Days, handleOpenItemById, openChatConversation]);
+  }, [handleExtendOddam, handleOpenItemById, openChatConversation]);
 
   // Supabase Realtime: Radar Skarbów (nowe wystawki)
   useEffect(() => {
@@ -910,6 +931,7 @@ export default function App() {
           'postgres_changes',
           { event: '*', schema: 'public', table: 'items' },
           (payload) => {
+            refreshVersion.current += 1;
             if (payload.eventType === 'INSERT' && payload.new) {
               const inserted = mapCloudRowToPostItem(payload.new as CloudItemRow);
               setItems((prev) => {
@@ -920,12 +942,7 @@ export default function App() {
               });
             } else if (payload.eventType === 'UPDATE' && payload.new) {
               const updatedItem = mapCloudRowToPostItem(payload.new as CloudItemRow);
-              setItems((prev) => {
-                const next = prev.map((it) => (it.id === updatedItem.id ? updatedItem : it));
-                StorageCache.saveCachedItems(next);
-                return next;
-              });
-              setDetailItem((prev) => (prev?.id === updatedItem.id ? updatedItem : prev));
+              applyServerItem(updatedItem);
             } else if (payload.eventType === 'DELETE' && payload.old) {
               const deletedId = (payload.old as { id?: string }).id;
               if (!deletedId) return;
@@ -935,6 +952,7 @@ export default function App() {
                 return next;
               });
               setDetailItem((prev) => (prev?.id === deletedId ? null : prev));
+              setSelectedMapItem((prev) => (prev?.id === deletedId ? null : prev));
             }
           }
         )
@@ -981,7 +999,7 @@ export default function App() {
     return () => {
       isMounted = false;
     };
-  }, [syncFromCloud]);
+  }, [applyServerItem, syncFromCloud]);
 
   // 4. Śledzenie rzeczywistej liczby aktywnych użytkowników online przez Supabase Presence
   useEffect(() => {
@@ -1189,6 +1207,7 @@ export default function App() {
       }
     }
 
+    refreshVersion.current += 1;
     setItems((prev) => {
       const next = [itemToSave, ...prev];
       StorageCache.saveCachedItems(next);
@@ -1202,133 +1221,50 @@ export default function App() {
     return true;
   };
 
-  const handleVoteStillThere = async (itemId: string) => {
-    const now = Date.now();
-    setItems((prev) => {
-      const next = prev.map((it) => {
-        if (it.id === itemId) {
-          const currentExpiry = it.expiresAt ? new Date(it.expiresAt).getTime() : now;
-          const extendedExpiry = new Date(
-            Math.max(currentExpiry, now) + 2 * 60 * 60 * 1000
-          ).toISOString();
-          return {
-            ...it,
-            stillThereVotes: it.stillThereVotes + 1,
-            takenVotes: 0,
-            expiresAt: extendedExpiry,
-          };
-        }
-        return it;
-      });
-      StorageCache.saveCachedItems(next);
-      return next;
-    });
-
-    if (detailItem && detailItem.id === itemId) {
-      setDetailItem((prev) => {
-        if (!prev) return null;
-        const currentExpiry = prev.expiresAt ? new Date(prev.expiresAt).getTime() : now;
-        const extendedExpiry = new Date(
-          Math.max(currentExpiry, now) + 2 * 60 * 60 * 1000
-        ).toISOString();
-        return {
-          ...prev,
-          stillThereVotes: prev.stillThereVotes + 1,
-          takenVotes: 0,
-          expiresAt: extendedExpiry,
-        };
-      });
-    }
-
-    if (isSupabaseConfigured) {
+  const handleVote = async (itemId: string, kind: 'vote_taken' | 'vote_still_there') => {
+    if (pendingChanges.current.has(itemId)) return;
+    pendingChanges.current.add(itemId);
+    try {
       const voterKey = await StorageCache.getVoterKey();
-      const res = await voteStillThereInCloud(itemId, voterKey);
-      if (!res.ok && res.error.code === 'NETWORK') {
-        await StorageCache.enqueueSyncAction({
-          id: `sync-still-${Date.now()}`,
-          kind: 'vote_still_there',
-          itemId,
-          createdAt: new Date().toISOString(),
-        });
+      const vote = kind === 'vote_taken' ? voteTakenInCloud : voteStillThereInCloud;
+      const result = await vote(itemId, voterKey);
+      if (!result.ok) {
+        if (result.error.code === 'NETWORK') {
+          await StorageCache.enqueueSyncAction({
+            id: `sync-${kind}-${Date.now()}`, kind, itemId, createdAt: new Date().toISOString(),
+          });
+          Alert.alert('Głos oczekuje na synchronizację', 'Status zmieni się po potwierdzeniu przez serwer.');
+        } else {
+          Alert.alert('Nie potwierdzono głosu', result.error.message);
+        }
+        return;
       }
-    }
 
-    Alert.alert(
-      'Super! 👍',
-      'Potwierdziłeś obecność wystawki. Przedłużono jej czas widoczności o 2 godziny!'
-    );
+      const response = await fetchSingleItemFromCloud(itemId);
+      if (!response.ok || !response.data) {
+        Alert.alert('Głos przyjęty', 'Nie udało się odświeżyć statusu. Odśwież listę.');
+        return;
+      }
+      const updated = response.data;
+      applyServerItem(updated);
+      if (updated.status === 'taken') {
+        Alert.alert('Ogłoszenie oznaczone jako zabrane');
+      } else if (kind === 'vote_taken') {
+        Alert.alert('Głos przyjęty', `Potwierdzenia zabrania: ${updated.takenVotes}/2`);
+      } else {
+        Alert.alert('Głos przyjęty', updated.expiresAt
+          ? `Termin na serwerze: ${new Date(updated.expiresAt).toLocaleString('pl-PL')}`
+          : 'Odświeżono status ogłoszenia.');
+      }
+    } catch {
+      Alert.alert('Sprawdź połączenie', 'Nie udało się potwierdzić aktualnego statusu.');
+    } finally {
+      pendingChanges.current.delete(itemId);
+    }
   };
 
-  const handleVoteTaken = async (itemId: string) => {
-    let result: { newStatus: 'active' | 'taken'; takenVotes: number } = {
-      newStatus: 'active',
-      takenVotes: 1,
-    };
-    setItems((prev) => {
-      const next = prev.map((it) => {
-        if (it.id === itemId) {
-          const newVotes = it.takenVotes + 1;
-          const newStatus: 'active' | 'taken' = newVotes >= 2 ? 'taken' : 'active';
-          result = { newStatus, takenVotes: newVotes };
-          return { ...it, takenVotes: newVotes, status: newStatus };
-        }
-        return it;
-      });
-      StorageCache.saveCachedItems(next);
-      return next;
-    });
-
-    if (detailItem && detailItem.id === itemId) {
-      setDetailItem((prev) =>
-        prev
-          ? {
-              ...prev,
-              takenVotes: prev.takenVotes + 1,
-              status: prev.takenVotes + 1 >= 2 ? 'taken' : prev.status,
-            }
-          : null
-      );
-    }
-
-    if (isSupabaseConfigured) {
-      const voterKey = await StorageCache.getVoterKey();
-      const cloudRes = await voteTakenInCloud(itemId, voterKey);
-      if (cloudRes.ok) {
-        result = cloudRes.data;
-        setItems((prev) => {
-          const synced = prev.map((it) =>
-            it.id === itemId
-              ? { ...it, takenVotes: cloudRes.data.takenVotes, status: cloudRes.data.newStatus }
-              : it
-          );
-          StorageCache.saveCachedItems(synced);
-          return synced;
-        });
-      } else if (cloudRes.error.code === 'NETWORK') {
-        await StorageCache.enqueueSyncAction({
-          id: `sync-taken-${Date.now()}`,
-          kind: 'vote_taken',
-          itemId,
-          createdAt: new Date().toISOString(),
-        });
-      }
-    }
-
-    if (result.newStatus === 'taken') {
-      StorageCache.recordRescue()
-        .then((s) => setEcoStats(s))
-        .catch(() => {});
-      Alert.alert(
-        'Ogłoszenie zarchiwizowane 📦',
-        'Drugie niezależne potwierdzenie zabrania! Przedmiot został usunięty z mapy i listy.'
-      );
-    } else {
-      Alert.alert(
-        'Dziękujemy za zgłoszenie! ⚠️',
-        'Oznaczono jako „Prawdopodobnie zabrane (1/2)”. Kolejne potwierdzenie od innego sąsiada zarchiwizuje ogłoszenie.'
-      );
-    }
-  };
+  const handleVoteStillThere = (itemId: string) => handleVote(itemId, 'vote_still_there');
+  const handleVoteTaken = (itemId: string) => handleVote(itemId, 'vote_taken');
 
   // Handlers dla Tablicy Ogłoszeń
   const handleAddBoardPost = async (newPost: BoardPost) => {
@@ -1461,28 +1397,18 @@ export default function App() {
     StorageCache.saveAdminSettings(next);
   };
 
-  const restoreListings = (ids: Set<string>) => {
-    const start = Date.now();
-    const deadlines = new Map<string, string>();
-    for (const item of items) {
-      if (!ids.has(item.id)) continue;
-      const end = listingDeadline(item.type, start, autoExpireHours, autoExpireOddamDays);
-      deadlines.set(item.id, new Date(end).toISOString());
+  const restoreListings = async (ids: Set<string>) => {
+    const confirmed: string[] = [];
+    const now = Date.now();
+    const snapshot = items.filter(item => ids.has(item.id));
+    for (const item of snapshot) {
+      const action = renewalFor(item, now, adminSettings);
+      if (await changeDeadline(item, action)) confirmed.push(item.id);
     }
-    const restore = (item: PostItem): PostItem => {
-      const expiresAt = deadlines.get(item.id);
-      return expiresAt ? { ...item, status: 'active', takenVotes: 0, expiresAt } : item;
-    };
-    setItems((prev) => {
-      const updated = prev.map(restore);
-      StorageCache.saveCachedItems(updated);
-      return updated;
-    });
-    setDetailItem((prev) => prev && restore(prev));
-    setSelectedMapItem((prev) => prev && restore(prev));
-    deadlines.forEach((expiresAt, id) => {
-      void restoreItemInCloud(id, expiresAt);
-    });
+    const failed = ids.size - confirmed.length;
+    Alert.alert(failed ? 'Nie wszystkie zmiany potwierdzono' : 'Zaktualizowano ważność',
+      `Potwierdzone: ${confirmed.length} z ${ids.size}.`);
+    return confirmed;
   };
 
   const handleAdminRestoreItem = (itemId: string) => restoreListings(new Set([itemId]));
@@ -1700,11 +1626,11 @@ export default function App() {
 
   const handleAdminSyncCloud = async (): Promise<number> => {
     await flushPendingSyncQueue();
+    const version = ++refreshVersion.current;
     const res = await fetchItemsFromCloud();
     if (res.ok) {
       setCloudLoadError(null);
-      setItems(res.data);
-      await StorageCache.saveCachedItems(res.data);
+      await applyListingPage(res.data, version);
       return res.data.length;
     }
     return 0;
@@ -1888,16 +1814,16 @@ export default function App() {
                             {expired ? '⚠️ Ogłoszenie wygasło' : '⏳ Wygasa wkrótce'}: „{item.title}”
                           </Text>
                           <Text style={styles.notifCardBody}>
-                            Typ Oddam • Nadal aktualne? Przedłuż widoczność jednym kliknięciem.
+                            Typ Oddam • {expired ? 'Przywrócić ogłoszenie?' : 'Nadal aktualne?'}
                           </Text>
                           <View style={styles.notifActionsRow}>
                             <TouchableOpacity
-                              style={styles.extend14Btn}
+                              style={styles.renewBtn}
                               disabled={isBusy}
-                              onPress={() => void handleExtendOddam14Days(item.id)}
+                              onPress={() => void handleExtendOddam(item.id)}
                             >
-                              <Text style={styles.extend14BtnText}>
-                                {isBusy ? 'Przedłużanie...' : 'Przedłuż o 14 dni'}
+                              <Text style={styles.renewBtnText}>
+                                {isBusy ? 'Zapisywanie...' : expired ? 'Przywróć' : 'Przedłuż o 2 godziny'}
                               </Text>
                             </TouchableOpacity>
                             <TouchableOpacity
@@ -2578,7 +2504,7 @@ export default function App() {
           onBlockAuthor={name=>{if(detailItem?.userId)void changeBlock(detailItem.userId,name,true).catch(e=>Alert.alert(e.message));else Alert.alert("Brak konta autora.")}}
           onDeleteItem={handleAdminDeleteItem}
           onArchiveItem={handleAdminArchiveItem}
-          onExtendOddam={handleExtendOddam14Days}
+          onExtendOddam={handleExtendOddam}
           onReportItem={handleReportItem}
         />
 
@@ -3208,13 +3134,13 @@ const baseStyles = StyleSheet.create({
     gap: 8,
     marginTop: 6,
   },
-  extend14Btn: {
+  renewBtn: {
     backgroundColor: '#059669',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
   },
-  extend14BtnText: {
+  renewBtnText: {
     fontFamily: APP_FONT,
     fontSize: 12,
     fontWeight: '800',

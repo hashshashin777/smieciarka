@@ -1,0 +1,50 @@
+import type { PostItem } from '../types';
+import { fail, ok, type AppResult } from '../types/result';
+import { listingDeadline, listingExpiryMs } from '../utils/listingExpiry';
+import { mapCloudRowToPostItem, supabase, type CloudItemRow } from './supabase';
+
+type Timing = { autoExpireHours: number; autoExpireOddamDays: number };
+export type Renewal = 'extend' | 'restore';
+
+export function renewalFor(item: PostItem, now: number, settings: Timing): Renewal {
+  return item.status === 'active' &&
+    listingExpiryMs(item, settings.autoExpireHours, settings.autoExpireOddamDays) > now
+    ? 'extend' : 'restore';
+}
+
+export async function renewListing(
+  item: PostItem,
+  action: Renewal,
+  settings: Timing,
+  now = Date.now(),
+): Promise<AppResult<PostItem>> {
+  if (!supabase) return fail('NOT_CONFIGURED', 'Brak połączenia z usługą ogłoszeń.');
+  const { autoExpireHours, autoExpireOddamDays } = settings;
+  const previous = listingExpiryMs(item, autoExpireHours, autoExpireOddamDays);
+  if (!Number.isFinite(previous) || (item.expiresAt && !Number.isFinite(Date.parse(item.expiresAt))) ||
+      renewalFor(item, now, settings) !== action) {
+    return fail('VALIDATION', 'Sprawdź aktualny termin ogłoszenia.');
+  }
+
+  const end = action === 'extend'
+    ? previous + 2 * 3_600_000
+    : listingDeadline(item.type, now, autoExpireHours, autoExpireOddamDays);
+  const expires_at = new Date(end).toISOString();
+  // Match the exact snapshot the user saw. A duplicate request must not add another two hours.
+  const change = action === 'extend' ? { expires_at } : { expires_at, status: 'active', taken_votes: 0 };
+  const query = supabase.from('items').update(change)
+    .eq('id', item.id).eq('type', item.type).eq('status', item.status);
+  const guarded = item.expiresAt ? query.eq('expires_at', item.expiresAt) : query.is('expires_at', null);
+  const { data, error } = await guarded.select('*').maybeSingle();
+  if (error) return fail('NETWORK', 'Nie udało się potwierdzić zapisu.', error);
+  if (!data || data.id !== item.id || data.status !== 'active' || Date.parse(data.expires_at) !== end) {
+    return fail('VALIDATION', 'Brak potwierdzenia zmiany. Odśwież ogłoszenie.');
+  }
+  return ok(mapCloudRowToPostItem(data as CloudItemRow));
+}
+
+export function mergeListingPage(server: PostItem[], pending: PostItem[]): PostItem[] {
+  const local = new Map(pending.map(item => [item.id, item]));
+  for (const item of server) local.delete(item.id);
+  return [...local.values(), ...server];
+}

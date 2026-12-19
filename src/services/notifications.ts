@@ -22,7 +22,7 @@ import {
 } from './storageCache';
 
 export const ODDAM_EXPIRY_CATEGORY_ID = 'oddam-expiring';
-export const ACTION_EXTEND_14_DAYS = 'EXTEND_14_DAYS';
+export const ACTION_EXTEND_TWO_HOURS = 'EXTEND_TWO_HOURS';
 
 const EAS_PROJECT_ID = '738e24c1-7ede-4796-bdd8-8797d7b3d047';
 
@@ -72,8 +72,8 @@ export async function ensureNotificationSetup(): Promise<void> {
     categoriesInitialized = true;
     await setNotificationCategoryAsync(ODDAM_EXPIRY_CATEGORY_ID, [
       {
-        identifier: ACTION_EXTEND_14_DAYS,
-        buttonTitle: 'Przedłuż o 14 dni',
+        identifier: ACTION_EXTEND_TWO_HOURS,
+        buttonTitle: 'Przedłuż o 2 godziny',
         options: {
           opensAppToForeground: true,
         },
@@ -317,7 +317,7 @@ export async function scheduleOddamExpiryReminder(
   try {
     await ensureNotificationSetup();
     const map = await StorageCache.getScheduledExpiryNotifMap();
-    const signature = `${item.expiresAt}`;
+    const signature = `2h:${item.expiresAt}`;
     if (map[`sig_${item.id}`] === signature) {
       return;
     }
@@ -329,10 +329,10 @@ export async function scheduleOddamExpiryReminder(
     const notifId = await scheduleNotificationAsync({
       content: {
         title: `⏳ Ogłoszenie „${item.title}” wkrótce wygaśnie`,
-        body: 'Nadal aktualne? Kliknij „Przedłuż o 14 dni”, aby utrzymać je na mapie.',
+        body: 'Nadal aktualne? Kliknij „Przedłuż o 2 godziny”, aby utrzymać je na mapie.',
         sound: true,
         categoryIdentifier: ODDAM_EXPIRY_CATEGORY_ID,
-        data: { kind: 'oddam_expiring', itemId: item.id },
+        data: { kind: 'oddam_expiring', itemId: item.id, expiresAt: item.expiresAt },
         ...(Platform.OS === 'android' ? { channelId: CHANNEL_EXPIRY } : {}),
       },
       trigger: {

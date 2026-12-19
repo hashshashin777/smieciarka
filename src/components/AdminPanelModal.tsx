@@ -58,7 +58,7 @@ interface AdminPanelModalProps {
   onRestoreItem: (itemId: string) => void;
   onArchiveItem: (itemId: string) => void;
   onDeleteItem: (itemId: string) => void;
-  onBulkItemAction: (itemIds: string[], action: 'restore' | 'archive' | 'delete') => void;
+  onBulkItemAction: (itemIds: string[], action: 'restore' | 'archive' | 'delete') => void | Promise<string[]>;
   onUpdateBoardPost: (updatedPost: BoardPost) => void;
   onDeleteBoardPost: (postId: string) => void;
   onToggleBlockAuthor: (authorName: string) => void;

@@ -59,7 +59,7 @@ export interface AdminModerationTabProps {
   onRestoreItem: (itemId: string) => void;
   onArchiveItem: (itemId: string) => void;
   onDeleteItem: (itemId: string) => void;
-  onBulkItemAction: (itemIds: string[], action: 'restore' | 'archive' | 'delete') => void;
+  onBulkItemAction: (itemIds: string[], action: 'restore' | 'archive' | 'delete') => void | Promise<string[]>;
   onUpdateBoardPost: (updatedPost: BoardPost) => void;
   onDeleteBoardPost: (postId: string) => void;
   onToggleBlockAuthor: (authorName: string) => void;
@@ -425,21 +425,20 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
     }
 
     if (action === 'restore') {
-      const selectedItems = items.filter((it) => selectedIds.includes(it.id));
-      const countWystawka = selectedItems.filter((it) => it.type === 'wystawka').length;
-      const countOddam = selectedItems.filter((it) => it.type === 'oddam').length;
 
       Alert.alert(
-        'Zatwierdź / Odnów czas trwania',
-        `Przedłużysz widoczność ${selectedIds.length} ogłoszeń zgodnie z ich typem:\n` +
-          `• ${countWystawka} wystawek (+${autoExpireHours}h)\n` +
-          `• ${countOddam} ogłoszeń „oddam” (+${autoExpireOddamDays} dni).`,
+        'Zmień ważność ogłoszeń',
+        `Aktywne ogłoszenia zostaną przedłużone o 2 godziny. Pozostałe wrócą na mapę na ${autoExpireHours} godz. (Wystawka) lub ${autoExpireOddamDays} dni (Oddam).`,
         [
           { text: 'Anuluj', style: 'cancel' },
           {
-            text: 'Przedłuż czas',
-            onPress: () => {
-              onBulkItemAction(selectedIds, 'restore');
+            text: 'Zatwierdź',
+            onPress: async () => {
+              const confirmed = await onBulkItemAction(selectedIds, 'restore');
+              if (!confirmed?.length) return;
+              const saved = items.filter(it => confirmed.includes(it.id));
+              const countWystawka = saved.filter(it => it.type === 'wystawka').length;
+              const countOddam = saved.filter(it => it.type === 'oddam').length;
               void recordAdminAuditLogInCloud({
                 actorName: currentActorName,
                 actorRole: 'moderator',
@@ -447,14 +446,15 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                 targetType: 'bulk',
                 targetId: 'multiple',
                 details: {
-                  count: selectedIds.length,
+                  count: confirmed.length,
+                  requested: selectedIds.length,
                   countWystawka,
                   countOddam,
                   autoExpireHours,
                   autoExpireOddamDays,
                 },
               });
-              setSelectedIds([]);
+              setSelectedIds(prev => prev.filter(id => !confirmed.includes(id)));
             },
           },
         ]
@@ -1122,7 +1122,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                   disabled={selectedIds.length === 0}
                 >
                   <Text style={[styles.bulkActionText, { color: '#047857' }]}>
-                    Zatwierdź / Odnów (TTL wg typu)
+                    Przedłuż lub przywróć
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -1428,11 +1428,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                   >
                     <MaterialCommunityIcons name="refresh" size={14} color="#047857" />
                     <Text style={[styles.modActionBtnText, { color: '#047857' }]}>
-                      {active
-                        ? item.type === 'oddam'
-                          ? `+${autoExpireOddamDays}d`
-                          : `+${autoExpireHours}h`
-                        : 'Przywróć'}
+                      {active ? '+2 godz.' : 'Przywróć'}
                     </Text>
                   </TouchableOpacity>
 
