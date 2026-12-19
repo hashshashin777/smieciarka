@@ -1,6 +1,13 @@
 import { fields, isConfig, type Field, type GlobalSettings } from './globalSettings';
 
 export const help: Record<Field, string> = {
+adEvery: "Po tylu ogłoszeniach na liście pojawi się baner. Na przykład 10 oznacza reklamę po dziesiątej, dwudziestej i każdej kolejnej dziesiątce ofert.",
+adFull: "Po zamknięciu szczegółów otwartych z listy może pojawić się reklama na cały ekran. Można ją od razu zamknąć.",
+adDaily: "Tyle reklam na cały ekran może zobaczyć jedna osoba na tym urządzeniu w ciągu dnia. Licznik zaczyna się od nowa o północy.",
+adGap: "Co najmniej tyle minut trzeba odczekać przed kolejną reklamą na cały ekran. Przerwa obowiązuje również po północy.",
+adBoard: "Pokazuje baner nad wpisami na tablicy sąsiedzkiej. Wyłącz, aby zostawić więcej miejsca na wpisy.",
+adMap: "Pokazuje baner nad mapą. Po wyłączeniu widok mapy jest wolny od reklam.",
+adChat: "Pokazuje baner nad rozmowami. Reklama nie korzysta z treści wiadomości ani z danych rozmówców.",
 radarDaily: "Tyle powiadomień radaru może dostać osoba na tym urządzeniu w ciągu lokalnego dnia. Zbiorczy alert liczy się raz. Czat i prywatne przypomnienia są osobne.",
 radarKm: "Tak daleko szukamy nowych ogłoszeń wokół każdego miejsca. Osoba, która wybrała własny zasięg, zachowa go.",
 radarPlaces: "Tyle miejscowości można obserwować jednocześnie. Po obniżeniu limitu działają pierwsze miejsca na liście. Bez listy obowiązuje bieżąca okolica.",
@@ -110,7 +117,7 @@ confirmAfterHours: 'Dostępność przedmiotów',
   bookingOn: 'Rezerwacje',
   messageLength: 'Czat',
   radarDaily: 'Alerty radaru',
-  bannerIntervalSeconds: 'Banery',
+  adEvery: 'Banery',
 };
 export const groups = fields.reduce<{ name: string; items: typeof fields }[]>((list, f) => {
   const name = sections[f.key];

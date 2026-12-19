@@ -1,3 +1,5 @@
+import type { Calendar, AdRange } from '../utils/adRules';
+import type { BannerSlotId } from '../constants/banners';
 import { type Device, type Options, type Platforms, validOptions } from '../utils/platformSettings';
 import { createContext, useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Alert } from 'react-native';
@@ -8,7 +10,13 @@ import { defaults, isConfig, type GlobalSettings } from '../utils/globalSettings
 export const GlobalSettingsContext = createContext<GlobalSettings>(defaults);
 export const useSettings = () => useContext(GlobalSettingsContext);
 
-type Snapshot = { platforms?: Platforms; settings: GlobalSettings; revision: number; editable: boolean };
+type Snapshot = {
+  calendar?: Calendar;
+  platforms?: Platforms;
+  settings: GlobalSettings;
+  revision: number;
+  editable: boolean;
+};
 const cacheKey = 'listing-config-v1:' + (process.env.EXPO_PUBLIC_SUPABASE_URL || 'local');
 
 export function useGlobalSettings(userId?: string) {
@@ -26,7 +34,7 @@ export function useGlobalSettings(userId?: string) {
       );
       void AsyncStorage.setItem(
         cacheKey,
-        JSON.stringify({ settings: data.settings, platforms: data.platforms }),
+        JSON.stringify({ settings: data.settings, platforms: data.platforms, calendar: data.calendar }),
       ).catch(() => {});
       setSession({ id: userId });
       return true;
@@ -49,7 +57,9 @@ export function useGlobalSettings(userId?: string) {
         const cfg = raw && JSON.parse(raw);
         const settings = cfg?.settings ?? cfg;
         if (isConfig(settings))
-          setSnapshot((old) => (old.revision ? old : { ...old, settings, platforms: cfg?.platforms }));
+          setSnapshot((old) =>
+            old.revision ? old : { ...old, settings, platforms: cfg?.platforms, calendar: cfg?.calendar },
+          );
       })
       .catch(() => {});
     const initial = setTimeout(refresh, 0);
@@ -104,6 +114,32 @@ export function useGlobalSettings(userId?: string) {
       return false;
     }
   }
-  return { ...snapshot, savePlatform, editable: snapshot.editable && online, online, save, refresh };
+  async function saveCalendar(placement: BannerSlotId, proposed: AdRange) {
+    if (!supabase || !online || !snapshot.editable) return false;
+    try {
+      const { data, error } = await supabase.rpc('ad_calendar_save', {
+        placement,
+        proposed,
+        expected_revision: snapshot.revision,
+      });
+      if (error || !accept(data)) {
+        await refresh();
+        return false;
+      }
+      epoch.current++;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return {
+    ...snapshot,
+    saveCalendar,
+    savePlatform,
+    editable: snapshot.editable && online,
+    online,
+    save,
+    refresh,
+  };
 }
 export type ConfigPanel = ReturnType<typeof useGlobalSettings>;

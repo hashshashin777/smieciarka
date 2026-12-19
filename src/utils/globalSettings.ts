@@ -2,6 +2,13 @@ import type { PostItem } from '../types';
 import { calculateDistance } from './helpers';
 
 export const defaults = {
+adEvery: 10,
+adFull: 0,
+adDaily: 2,
+adGap: 15,
+adBoard: 1,
+adMap: 0,
+adChat: 0,
 radarDaily: 10,
 radarKm: 3,
 radarPlaces: 5,
@@ -138,6 +145,13 @@ export const fields: {key: Field; min: number; max: number; label: string; unit:
   { key: 'quietStart', min: 0, max: 23, label: 'Cisza od (czas lokalny)', unit: 'h' },
   { key: 'quietEnd', min: 0, max: 23, label: 'Cisza do (czas lokalny)', unit: 'h' },
   { key: 'alertMinutes', min: 1, max: 180, label: 'Odstęp alertów radaru', unit: 'min' },
+{"key":"adEvery","min":1,"max":100,"label":"Odstęp na liście ogłoszeń","unit":"ogł."},
+{"key":"adFull","min":0,"max":1,"label":"Reklamy pełnoekranowe","unit":""},
+{"key":"adDaily","min":1,"max":10,"label":"Dzienny limit pełnoekranowych","unit":"szt."},
+{"key":"adGap","min":1,"max":1440,"label":"Przerwa między pełnoekranowymi","unit":"min"},
+{"key":"adBoard","min":0,"max":1,"label":"Reklamy na tablicy","unit":""},
+{"key":"adMap","min":0,"max":1,"label":"Reklamy na mapie","unit":""},
+{"key":"adChat","min":0,"max":1,"label":"Reklamy w czacie","unit":""},
   { key: 'bannerIntervalSeconds', min: 5, max: 60, label: 'Rotacja banerów', unit: 's' },
   { key: 'adPauseSeconds', min: 0, max: 120, label: 'Przerwa między cyklami reklam', unit: 's' },
 ];

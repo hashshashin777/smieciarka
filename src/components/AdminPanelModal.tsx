@@ -681,7 +681,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 {/* 3. BANERY / INFO */}
                 {activeTab === 'notices' && (
                   <View>
-                    <AdminBannerManager
+                    <AdminBannerManager config={config}
                       customBanners={adminSettings.customBanners}
                       bannerIntervalSeconds={adminSettings.bannerIntervalSeconds || 4}
                       adsEnabled={adminSettings.adsEnabled}

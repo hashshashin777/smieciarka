@@ -566,7 +566,7 @@ export const StorageCache = {
         }
         const cleanedBanners: CustomBannerImages = {};
         if (parsed.customBanners && typeof parsed.customBanners === 'object') {
-          const slots: BannerSlotId[] = ['home', 'web', 'map', 'list', 'board', 'saved'];
+          const slots: BannerSlotId[] = ['home', 'web', 'map', 'list', 'board', 'saved', 'chat'];
           for (const slot of slots) {
             const val = parsed.customBanners[slot];
             if (Array.isArray(val)) {

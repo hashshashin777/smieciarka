@@ -1,3 +1,5 @@
+import { AdStrip } from './AdStrip';
+import { insertAdAfter } from '../utils/adRules';
 import { useSettings } from '../hooks/useGlobalSettings';
 import {AvailabilityBadge} from './AvailabilityBadge';
 import {useThemeStyles} from '../hooks/useThemeStyles';
@@ -780,8 +782,8 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
               )
             : null;
           return (
+          <React.Fragment key={item.id}>
           <TouchableOpacity
-            key={item.id}
             style={[styles.recentItemBannerWrapper, idx > 0 && { marginTop: 10 }]}
             onPress={() => (onOpenDetail ? onOpenDetail(item) : onOpenList('all'))}
             activeOpacity={0.85}
@@ -828,6 +830,8 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
               </View>
             </LinearGradient>
           </TouchableOpacity>
+          {insertAdAfter(idx,cfg.adEvery)&&<AdStrip slot="list"/>}
+          </React.Fragment>
           );
         })}
         {displayedItems.length === 0 && (

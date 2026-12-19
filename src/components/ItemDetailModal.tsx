@@ -29,6 +29,7 @@ interface ItemDetailModalProps {
   item: PostItem | null;
   visible: boolean;
   onClose: () => void;
+  onDismissListing?: () => void;
   userCoords?: { latitude: number; longitude: number } | null;
   onVoteStillThere: (itemId: string) => void | Promise<void>;
   onVoteTaken: (itemId: string) => void | Promise<void>;
@@ -50,6 +51,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   item,
   visible,
   onClose,
+  onDismissListing=onClose,
   userCoords,
   onVoteStillThere,
   onVoteTaken,
@@ -73,7 +75,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   const globalConfig = useSettings();
   const [isOwner, setIsOwner] = useState(false);
 
-  useWebModalEscape(visible, onClose);
+  useWebModalEscape(visible, onDismissListing);
 
   useEffect(() => {
     let isMounted = true;
@@ -216,13 +218,13 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
         setNowMs(Date.now());
         setFailedPhotos({});
       }}
-      onRequestClose={onClose}
+      onRequestClose={onDismissListing}
     >
       <SafeAreaView style={styles.safeArea}>
         {/* Top bar with close, share, and save buttons */}
         <View style={styles.topBar}>
           <TouchableOpacity
-            onPress={onClose}
+            onPress={onDismissListing}
             style={styles.closeBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             accessibilityLabel="Zamknij"

@@ -1,6 +1,6 @@
 import { ImageSourcePropType } from 'react-native';
 
-export type BannerSlotId = 'home' | 'web' | 'map' | 'list' | 'board' | 'saved';
+export type BannerSlotId = 'home' | 'web' | 'map' | 'list' | 'board' | 'saved' | 'chat';
 
 export type CustomBannerImages = Partial<Record<BannerSlotId, string | string[]>>;
 
@@ -55,7 +55,7 @@ export const BANNER_SLOTS: BannerSlotMeta[] = [
   {
     id: 'list',
     label: 'Baner na Liście',
-    locationHint: 'Góra ekranu w zakładce Lista',
+    locationHint: 'Między ogłoszeniami i przy reklamach pełnoekranowych',
     defaultLabel: 'sprawdzto24.pl (GIF)',
     defaultSource: require('../assets/list_ad_banner.gif'),
   },
@@ -65,6 +65,13 @@ export const BANNER_SLOTS: BannerSlotMeta[] = [
     locationHint: 'Góra ekranu w zakładce Tablica',
     defaultLabel: 'scraperek.online (GIF)',
     defaultSource: require('../assets/board_ad_banner.gif'),
+  },
+  {
+    id: 'chat',
+    label: 'Baner w czacie',
+    locationHint: 'Nad rozmowami, gdy reklamy w czacie są włączone',
+    defaultLabel: 'Baner Wystawki',
+    defaultSource: DEFAULT_HOME_BANNERS[0],
   },
   {
     id: 'saved',

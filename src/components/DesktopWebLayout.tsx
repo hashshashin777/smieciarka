@@ -1,3 +1,5 @@
+import {AdContext,AdStrip} from './AdStrip';
+import {insertAdAfter} from '../utils/adRules';
 import {AvailabilityBadge} from './AvailabilityBadge';
 import {allowedView,type Options} from '../utils/platformSettings';
 import { mapListings, type GlobalSettings } from '../utils/globalSettings';
@@ -62,6 +64,7 @@ interface DesktopWebLayoutProps {
   gpsCityName: string | null;
   onOpenCityPicker: () => void;
   onOpenDetail: (item: PostItem) => void;
+  onOpenListDetail: (item: PostItem) => void;
   onOpenAddModal: () => void;
   onOpenBoardModal: () => void;
   onToggleSaveItem: (item: PostItem) => void;
@@ -105,6 +108,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   gpsCityName,
   onOpenCityPicker,
   onOpenDetail,
+  onOpenListDetail,
   onOpenAddModal,
   onOpenBoardModal,
   onToggleSaveItem,
@@ -136,6 +140,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
 }) => {
   const styles=useThemeStyles(baseStyles);
   // Strona główna domyślnie otwiera się z widokiem mapy zgodnie z ustaleniami
+  const ads=React.useContext(AdContext);
   const results = React.useRef<HTMLElement>(null);
   const {width: navWidth} = useWindowDimensions();
   const compact = navWidth < 1140;
@@ -569,7 +574,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
             </View>
 
             {/* Panoramiczny Baner WWW (rotacja motywów z czasem z adminSettings, zoptymalizowany WebP, slot admina 'web') */}
-            {adminSettings?.adsEnabled !== false && (
+            {ads.enabled('web') && !['map','chat','board','saved'].includes(activeTab) && (
               <View style={styles.bannerWrapper}>
                 {webBanners.map((bannerSrc, idx) => (
                   <Image
@@ -1120,6 +1125,10 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
 
           {/* WIDOK: INTERAKTYWNA MAPA (Domyślny widok pulpitu WWW) */}
           {requestedTab!==activeTab&&<Text style={{color:'#334155',padding:12}}>Ta sekcja jest niedostępna. Pokazujemy listę ogłoszeń.</Text>}
+        {activeTab==='map'&&<AdStrip slot="map"/>}
+        {activeTab==='board'&&<AdStrip slot="board"/>}
+        {activeTab==='chat'&&<AdStrip slot="chat"/>}
+        {activeTab==='saved'&&<AdStrip slot="saved"/>}
         {activeTab === 'map' && (
             <View style={styles.mapTabWrapper}>
               <View style={styles.mapTabHeader}>
@@ -1272,7 +1281,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
               ) : (
                 /* 4-KOLUMNOWA RESPONSYWNA SIATKA OGŁOSZEŃ */
                 <View style={styles.itemsGrid}>
-                  {displayedItems.map((item) => {
+                  {displayedItems.map((item,index) => {
                     const isSaved = savedItemIds.includes(item.id);
                     const distance = userCoords
                       ? calculateDistance(
@@ -1284,11 +1293,12 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                       : null;
 
                     return (
-                      <View key={item.id} style={styles.olxCard}>
+                      <React.Fragment key={item.id}>
+                      <View style={styles.olxCard}>
                         {/* Kontener zdjęcia */}
                         <TouchableOpacity
                           style={styles.cardImageContainer}
-                          onPress={() => onOpenDetail(item)}
+                          onPress={() => onOpenListDetail(item)}
                           activeOpacity={0.9}
                           accessibilityRole="button"
                           accessibilityLabel={`Otwórz ogłoszenie: ${item.title}`}
@@ -1336,7 +1346,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                         {/* Szczegóły ogłoszenia */}
                         <TouchableOpacity
                           style={styles.cardDetails}
-                          onPress={() => onOpenDetail(item)}
+                          onPress={() => onOpenListDetail(item)}
                           activeOpacity={0.9}
                         >
                           <Text style={styles.cardTitle} numberOfLines={2}>
@@ -1402,6 +1412,9 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                           </TouchableOpacity>
                         </View>
                       </View>
+                      {activeTab!=='saved'&&insertAdAfter(index,adminSettings.adEvery)&&ads.enabled('list')&&
+                        <View style={{width:'100%',alignItems:'center'}}><AdStrip slot="list"/></View>}
+                      </React.Fragment>
                     );
                   })}
                 </View>

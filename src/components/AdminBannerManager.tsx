@@ -1,3 +1,6 @@
+import {SettingLabel} from './SettingLabel';
+import type {ConfigPanel} from '../hooks/useGlobalSettings';
+import {validRange,type AdRange} from '../utils/adRules';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -24,11 +27,7 @@ import {
 } from '../constants/banners';
 import { APP_FONT } from '../constants/categories';
 
-interface BannerScheduleConfig {
-  status: 'published' | 'draft';
-  startDate?: string;
-  endDate?: string;
-}
+
 
 interface BannerVersionSnapshot {
   timestamp: string;
@@ -37,6 +36,7 @@ interface BannerVersionSnapshot {
 }
 
 interface AdminBannerManagerProps {
+  config: ConfigPanel;
   customBanners: CustomBannerImages;
   bannerIntervalSeconds?: number;
   adsEnabled: boolean;
@@ -45,6 +45,7 @@ interface AdminBannerManagerProps {
 }
 
 export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
+  config,
   customBanners,
   bannerIntervalSeconds = 4,
   adsEnabled,
@@ -58,14 +59,22 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   // ADM-11: Harmonogram i status (Draft vs Published, Start / End Date)
-  const [schedules, setSchedules] = useState<Record<BannerSlotId, BannerScheduleConfig>>({
-    home: { status: 'published' },
-    web: { status: 'published' },
-    map: { status: 'published' },
-    list: { status: 'published' },
-    board: { status: 'published' },
-    saved: { status: 'published' },
-  });
+  const [drafts,setDrafts]=useState<Partial<Record<BannerSlotId,AdRange>>>({});
+  const schedules={...config.calendar,...drafts};
+  const [saving,setSaving]=useState(false);
+  const [notice,setNotice]=useState<{slot:BannerSlotId;text:string}>();
+  const edit=(slot:BannerSlotId,patch:Partial<AdRange>)=>{
+    setDrafts(prev=>({...prev,[slot]:{status:'published',...config.calendar?.[slot],...prev[slot],...patch}}));
+    setNotice(undefined);
+  };
+  async function saveSchedule(slot:BannerSlotId,range:AdRange){
+    if(!validRange(range)){setNotice({slot,text:'Sprawdź daty. Użyj formatu RRRR-MM-DD. Koniec nie może być przed początkiem.'});return;}
+    setSaving(true);
+    const ok=await config.saveCalendar(slot,range);
+    setSaving(false);
+    if(ok)setDrafts(prev=>{const next={...prev};delete next[slot];return next});
+    setNotice({slot,text:ok?'Harmonogram zapisany dla wszystkich.':'Nie zapisano. Sprawdź połączenie i aktualne ustawienia.'});
+  }
 
   // ADM-11: Historia wersji i rollback
   const [versionHistory, setVersionHistory] = useState<BannerVersionSnapshot[]>([]);
@@ -310,27 +319,6 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
     Alert.alert('Przywrócono domyślny', `Baner „${slotLabel}” korzysta teraz z domyślnej grafiki.`);
   };
 
-  const toggleScheduleStatus = (slotId: BannerSlotId) => {
-    setSchedules((prev) => {
-      const curr = prev[slotId] || { status: 'published' };
-      const nextStatus = curr.status === 'published' ? 'draft' : 'published';
-      return {
-        ...prev,
-        [slotId]: { ...curr, status: nextStatus },
-      };
-    });
-  };
-
-  const updateScheduleDate = (slotId: BannerSlotId, field: 'startDate' | 'endDate', val: string) => {
-    setSchedules((prev) => {
-      const curr = prev[slotId] || { status: 'published' };
-      return {
-        ...prev,
-        [slotId]: { ...curr, [field]: val },
-      };
-    });
-  };
-
   return (
     <View style={styles.container}>
       {/* Pasek cofania wersji (Rollback) jeśli istnieje historia (ADM-11) */}
@@ -389,7 +377,7 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
         const allResolved = resolveBannerImages(slot.id, customBanners);
         const isDragging = dragActiveSlot === slot.id;
         const currentActiveIdx = (previewSlideIdx[slot.id] || 0) % allResolved.length;
-        const schedule = schedules[slot.id] || { status: 'published' };
+        const schedule:AdRange = schedules[slot.id] || { status: 'published' };
         const isPublished = schedule.status === 'published';
 
         return (
@@ -414,7 +402,7 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
 
             <View style={styles.slotHeader}>
               <View style={styles.flexOne}>
-                <Text style={styles.slotTitle}>{slot.label}</Text>
+                <SettingLabel style={styles.slotTitle} label={slot.label} description={slot.locationHint+'. Harmonogram obowiązuje wszystkich. Własne obrazy są zapisane lokalnie na tym urządzeniu.'}/>
                 <Text style={styles.slotSub}>{slot.locationHint}</Text>
               </View>
 
@@ -431,7 +419,7 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
                       isPublished ? styles.badgeTextPublished : styles.badgeTextDraft,
                     ]}
                   >
-                    {isPublished ? '● Opublikowany' : '○ Szkic (Draft)'}
+                    {drafts[slot.id]?'Niezapisane':isPublished ? '● Opublikowany' : '○ Szkic'}
                   </Text>
                 </View>
 
@@ -473,6 +461,7 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
             </View>
 
             {/* ADM-11: Przycisk podglądu na żywo urządzeń (Mobile 390px / Web 1240px) */}
+            <SettingLabel label="Status emisji" style={styles.scheduleInputLabel} description="Szkic ukrywa baner. Po publikacji baner pojawi się w podanym terminie, jeżeli reklamy w tej części aplikacji są włączone. Zatwierdź zmianę przyciskiem Zapisz harmonogram."/>
             <View style={styles.previewActionsRow}>
               <TouchableOpacity
                 style={styles.livePreviewBtn}
@@ -488,7 +477,7 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
                   styles.statusToggleBtn,
                   isPublished ? styles.statusToggleBtnDraft : styles.statusToggleBtnPub,
                 ]}
-                onPress={() => toggleScheduleStatus(slot.id)}
+                disabled={saving} onPress={() => edit(slot.id,{status:isPublished?'draft':'published'})}
                 activeOpacity={0.8}
               >
                 <Text
@@ -505,27 +494,29 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
             {/* ADM-11: Harmonogram emisji (Start / End Date) */}
             <View style={styles.scheduleRow}>
               <View style={styles.scheduleInputWrap}>
-                <Text style={styles.scheduleInputLabel}>Start emisji (opcjonalnie):</Text>
+                <SettingLabel label="Start emisji" style={styles.scheduleInputLabel} description="Pierwszy dzień pokazywania banera według czasu urządzenia. Puste pole oznacza start od razu."/>
                 <TextInput
                   style={styles.scheduleInput}
                   placeholder="RRRR-MM-DD"
                   placeholderTextColor="#94A3B8"
                   value={schedule.startDate || ''}
-                  onChangeText={(val) => updateScheduleDate(slot.id, 'startDate', val)}
+                  editable={!saving} maxLength={10} accessibilityLabel={slot.label+' startDate'} onChangeText={(val) => edit(slot.id,{startDate:val})}
                 />
               </View>
               <View style={styles.scheduleInputWrap}>
-                <Text style={styles.scheduleInputLabel}>Koniec emisji (opcjonalnie):</Text>
+                <SettingLabel label="Koniec emisji" style={styles.scheduleInputLabel} description="Ostatni dzień pokazywania banera, włącznie z tym dniem. Pozostaw puste, aby wyświetlać bez daty końcowej."/>
                 <TextInput
                   style={styles.scheduleInput}
                   placeholder="RRRR-MM-DD"
                   placeholderTextColor="#94A3B8"
                   value={schedule.endDate || ''}
-                  onChangeText={(val) => updateScheduleDate(slot.id, 'endDate', val)}
+                  editable={!saving} maxLength={10} accessibilityLabel={slot.label+' endDate'} onChangeText={(val) => edit(slot.id,{endDate:val})}
                 />
               </View>
             </View>
 
+            {drafts[slot.id]&&<TouchableOpacity accessibilityRole="button" disabled={saving} style={styles.livePreviewBtn} onPress={()=>void saveSchedule(slot.id,schedule)}><Text style={styles.livePreviewBtnText}>Zapisz harmonogram</Text></TouchableOpacity>}
+            {notice?.slot===slot.id&&<Text accessibilityLiveRegion="polite" style={styles.slotSub}>{notice.text}</Text>}
             {/* STREFA PRZECIĄGNIJ I UPUŚĆ */}
             {Platform.OS === 'web' ? (
               <div
@@ -622,7 +613,7 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
               </View>
             )}
 
-            {/* POLE DO WKLEJENIA URL-I */}
+            <SettingLabel label="Adresy obrazów" style={styles.scheduleInputLabel} description="Wklej adresy obrazów oddzielone przecinkami, aby dodać je do rotacji na tym urządzeniu. Nie są to linki otwierane po kliknięciu reklamy."/>
             <View style={styles.urlInputRow}>
               <TextInput
                 style={styles.urlInput}

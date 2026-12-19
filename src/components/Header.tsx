@@ -99,44 +99,6 @@ export const Header: React.FC<HeaderProps> = ({
         </TouchableOpacity>
       )}
 
-      {adsEnabled && viewMode === 'list' && (
-        <TouchableOpacity
-          style={[styles.adBannerCard, styles.listAdBannerCard]}
-          activeOpacity={0.9}
-          onPress={() => {
-            Alert.alert(
-              'sprawdzto24.pl 🧪',
-              'Testy użyteczności stron i sklepów internetowych z perspektywy klientów.\n\nCzy chcesz przejść do serwisu sprawdzto24.pl?',
-              [
-                { text: 'Otwórz sprawdzto24.pl', onPress: () => void safeOpenUrl('https://sprawdzto24.pl') },
-                { text: 'Zamknij', style: 'cancel' },
-              ]
-            );
-          }}
-        >
-          {currentBannerSource && (
-            <Image
-              source={currentBannerSource}
-              style={styles.adBannerImage}
-              resizeMode="cover"
-            />
-          )}
-          {currentSlotBanners.length > 1 && (
-            <View style={styles.bannerDotsContainer}>
-              {currentSlotBanners.map((_, idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.bannerDot,
-                    idx === (activeSlideIdx % currentSlotBanners.length) && styles.bannerDotActive,
-                  ]}
-                />
-              ))}
-            </View>
-          )}
-        </TouchableOpacity>
-      )}
-
       {adsEnabled && viewMode === 'board' && (
         <TouchableOpacity
           style={[styles.adBannerCard, styles.boardAdBannerCard]}
@@ -396,11 +358,6 @@ const baseStyles = StyleSheet.create({
     overflow: 'hidden', // Gwarantuje zachowanie zaokrąglonych brzegów
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  listAdBannerCard: {
-    aspectRatio: 1080 / 250,
-    backgroundColor: '#172a29',
-    borderColor: '#2d4742',
   },
   boardAdBannerCard: {
     aspectRatio: 1080 / 250,

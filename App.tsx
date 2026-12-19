@@ -1,3 +1,5 @@
+import { AdContext, AdStrip, useAdBreak } from './src/components/AdStrip';
+import { canAdvertise, insertAdAfter } from './src/utils/adRules';
 import { AvailabilityTime } from './src/components/AvailabilityBadge';
 import {listingExpiryMs} from './src/utils/listingExpiry';
 import {availability,distanceInMeters} from './src/utils/availability';
@@ -350,6 +352,12 @@ export default function App() {
       bannerEnabled:options.bannerEnabled,bannerText:options.bannerText,
     } : {}),
   }), [localSettings, config.settings, config.platforms, config.editable, options]);
+  const ads = React.useMemo(()=>({
+    images:adminSettings.customBanners,
+    enabled:(slot:BannerSlotId)=>canAdvertise(slot,adminSettings,config.calendar,nowTimestamp)
+  }),[adminSettings,config.calendar,nowTimestamp]);
+  const adBreak=useAdBreak(config.settings,ads.enabled('list'),currentUser?.id);
+  const fromList=useRef<PostItem|null>(null);
   const [closedGreeting,closeGreeting]=useState('');
   const [closedNotice, dismissNotice] = useState('');
   const noticeKey = JSON.stringify([adminSettings.bannerText,options.start,options.end,options.tone,options.beta,options.bannerColor,options.persistent,adminSettings.bannerEnabled]);
@@ -408,6 +416,13 @@ export default function App() {
   const [isAddModalVisible, setIsAddModalVisible] = useState(false);
   const [isAddBoardModalVisible, setIsAddBoardModalVisible] = useState(false);
   const [detailItem, setDetailItem] = useState<PostItem | null>(null);
+  const openFromList=(item:PostItem)=>{fromList.current=item;setDetailItem(item)};
+  const leaveDetail=()=>{
+    const returning=detailItem && fromList.current===detailItem;
+    fromList.current=null;
+    setDetailItem(null);
+    if(returning)void adBreak.request();
+  };
   const [selectedMapItem, setSelectedMapItem] = useState<PostItem | null>(null);
   const itemsRef = useRef<PostItem[]>(items);
 
@@ -1887,7 +1902,7 @@ export default function App() {
     </View>{authDialog}<PasswordRecoveryModal/><EmailConfirmationNotice/>
   </SafeAreaView></SafeAreaProvider>;
   return (
-    <SafeAreaProvider><AvailabilityTime.Provider value={nowTimestamp}><GlobalSettingsContext.Provider value={config.settings}><DarkMode.Provider value={dark}>
+    <SafeAreaProvider><AvailabilityTime.Provider value={nowTimestamp}><GlobalSettingsContext.Provider value={config.settings}><AdContext.Provider value={ads}><DarkMode.Provider value={dark}>
       <EmailConfirmationNotice />
       <PasswordRecoveryModal />
       <AccountContext.Provider value={{
@@ -2078,6 +2093,7 @@ export default function App() {
             selectedCity={selectedCity}
             gpsCityName={gpsCityName}
             onOpenCityPicker={() => setIsCityModalVisible(true)}
+            onOpenListDetail={openFromList}
             onOpenDetail={(item) => setDetailItem(item)}
             onOpenAddModal={() => paused?Alert.alert('Dodawanie ogłoszeń jest wstrzymane'):setIsAddModalVisible(true)}
             onOpenBoardModal={() => paused||!options.board?Alert.alert('Dodawanie wpisów jest wstrzymane'):setIsAddBoardModalVisible(true)}
@@ -2149,7 +2165,7 @@ export default function App() {
             onSearchChange={handleSearchChange}
             onGoBackToHome={() => setViewMode('home')}
             isDark={dark}
-            adsEnabled={adminSettings.adsEnabled}
+            adsEnabled={ads.enabled(viewMode)}
             customBanners={adminSettings.customBanners}
             bannerIntervalSeconds={adminSettings.bannerIntervalSeconds}
             adPauseSeconds={adminSettings.adPauseSeconds}
@@ -2214,7 +2230,7 @@ export default function App() {
               }}
               currentUser={adminSettings.accountsEnabled ? currentUser : null}
               showAuthControls={adminSettings.accountsEnabled}
-              adsEnabled={adminSettings.adsEnabled}
+              adsEnabled={ads.enabled('home')}
               customBanners={adminSettings.customBanners}
               bannerIntervalSeconds={adminSettings.bannerIntervalSeconds}
             adPauseSeconds={adminSettings.adPauseSeconds}
@@ -2358,14 +2374,17 @@ export default function App() {
                   </View>
                 </View>
               }
-              renderItem={({ item }) => (
+              renderItem={({ item,index }) => (
+                <>
                 <ItemCard
                   item={item}
                   userCoords={userCoords}
-                  onPress={() => setDetailItem(item)}
+                  onPress={() => openFromList(item)}
                   isSaved={savedItemIds.includes(item.id)}
                   onToggleSave={() => handleToggleSaveItem(item.id)}
                 />
+                {insertAdAfter(index,adminSettings.adEvery)&&<AdStrip slot="list"/>}
+                </>
               )}
               contentContainerStyle={styles.listContent}
               showsVerticalScrollIndicator={false}
@@ -2630,7 +2649,8 @@ export default function App() {
           extensionHours={adminSettings.extensionHours}
           item={detailItem}
           visible={!!detailItem}
-          onClose={() => setDetailItem(null)}
+          onDismissListing={leaveDetail}
+          onClose={() => {fromList.current=null;setDetailItem(null)}}
           userCoords={userCoords}
           onVoteStillThere={handleVoteStillThere}
           onVoteTaken={handleVoteTaken}
@@ -2760,7 +2780,7 @@ export default function App() {
         </Modal>
         </SafeAreaView>
       </View>
-    </DarkMode.Provider></GlobalSettingsContext.Provider></AvailabilityTime.Provider></SafeAreaProvider>
+    </DarkMode.Provider>{adBreak.modal}</AdContext.Provider></GlobalSettingsContext.Provider></AvailabilityTime.Provider></SafeAreaProvider>
   );
 }
 
