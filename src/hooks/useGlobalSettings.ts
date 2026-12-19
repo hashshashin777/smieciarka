@@ -24,7 +24,10 @@ export function useGlobalSettings(userId?: string) {
           ? data
           : old,
       );
-      void AsyncStorage.setItem(cacheKey, JSON.stringify(data.settings)).catch(() => {});
+      void AsyncStorage.setItem(
+        cacheKey,
+        JSON.stringify({ settings: data.settings, platforms: data.platforms }),
+      ).catch(() => {});
       setSession({ id: userId });
       return true;
     },
@@ -44,7 +47,9 @@ export function useGlobalSettings(userId?: string) {
     void AsyncStorage.getItem(cacheKey)
       .then((raw) => {
         const cfg = raw && JSON.parse(raw);
-        if (isConfig(cfg)) setSnapshot((old) => (old.revision ? old : { ...old, settings: cfg }));
+        const settings = cfg?.settings ?? cfg;
+        if (isConfig(settings))
+          setSnapshot((old) => (old.revision ? old : { ...old, settings, platforms: cfg?.platforms }));
       })
       .catch(() => {});
     const initial = setTimeout(refresh, 0);

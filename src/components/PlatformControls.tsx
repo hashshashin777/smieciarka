@@ -165,7 +165,11 @@ export function PlatformControls({
         <Text style={s.text}>Na serwerze jest nowsza wersja. Cofnij szkic i sprawdź ustawienia.</Text>
       )}
       {!validOptions(current) ? (
-        <Text style={s.text}>Uzupełnij treść i sprawdź daty. Koniec musi być później niż początek.</Text>
+        <Text style={s.text}>
+          {!current.guests && (!current.login || !current.accountsEnabled)
+            ? 'Aby wyłączyć tryb gościa, włącz opcje konta i logowanie.'
+            : 'Uzupełnij treść i sprawdź daty. Koniec musi być później niż początek.'}
+        </Text>
       ) : (
         changes.map((k) => (
           <Text key={k} style={s.text}>

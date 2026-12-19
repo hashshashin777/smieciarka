@@ -49,6 +49,7 @@ const GoogleLogoIcon = ({ size = 20 }: { size?: number }) => (
 );
 
 interface LoginScreenModalProps {
+  registration?:boolean;login?:boolean;guests?:boolean;
   visible: boolean;
   onClose: () => void;
   onLoginProvider: (provider: AuthProvider, customName?: string, customEmail?: string) => void;
@@ -84,6 +85,7 @@ const placeholderColor = isWeb ? webColors.muted : '#64748B';
 export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   visible,
   onClose,
+  registration=true,login=true,guests=true,
   onLoginProvider,
   onLoginSuccess,
   onContinueAsGuest,
@@ -92,7 +94,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   const { width, height } = useWindowDimensions();
 
   // Tryb: rejestracja nowego konta vs logowanie do istniejącego
-  const [activeTab, setActiveTab] = useState<AuthTab>('register');
+  const [activeTab, setActiveTab] = useState<AuthTab>(registration?'register':'login');
 
   // Pola formularza e-mail
   const [name, setName] = useState('');
@@ -120,7 +122,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
     close();
   };
 
-  useWebModalEscape(visible, () => closePanel(onClose));
+  useWebModalEscape(visible&&login, () => closePanel(onClose));
 
   // Reset pól przy zamykaniu/przełączaniu
   const resetForm = () => {
@@ -132,6 +134,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   };
 
   const handleSocialLogin = async (provider: AuthProvider) => {
+    if (!login||!registration)return;
     if (provider !== 'google' && provider !== 'facebook' && provider !== 'apple') return;
     setIsLoading(true);
     try {
@@ -158,7 +161,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
   };
 
   const handleEmailSubmit = async () => {
-    if (isLoading || resetLinkSent) return;
+    if (!login||(!registration&&activeTab==='register')||isLoading || resetLinkSent) return;
     const request = recovering ? ++recoveryRequest.current : null;
     setEmailFeedback(null);
     setIsLoading(true);
@@ -221,13 +224,14 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
     }
   };
 
+  if(!login)return <Modal visible={visible} transparent onRequestClose={onClose}><View style={{flex:1,justifyContent:"center",padding:24,backgroundColor:"#0008"}}><TouchableOpacity accessibilityRole="button" onPress={onClose} style={{padding:24,backgroundColor:"white",borderRadius:14}}><Text style={{color:"#064E3B"}}>Logowanie jest wstrzymane. Zamknij</Text></TouchableOpacity></View></Modal>;
   return (
     <Modal
       visible={visible}
       animationType={isWeb ? 'fade' : 'slide'}
       transparent={isWeb}
       accessibilityLabel={isWeb ? 'Logowanie i rejestracja' : undefined}
-      onRequestClose={() => recovering && !isLoading ? switchTab('login') : closePanel(onContinueAsGuest)}
+      onRequestClose={() => recovering && !isLoading ? switchTab('login') : closePanel(guests?onContinueAsGuest:onClose)}
     >
       {isWeb && (
         <Pressable
@@ -253,10 +257,10 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
           )}
           <TouchableOpacity
             style={styles.closeBtn}
-            onPress={() => closePanel(onContinueAsGuest)}
+            onPress={() => closePanel(guests?onContinueAsGuest:onClose)}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             activeOpacity={0.7}
-            accessibilityLabel="Zamknij i kontynuuj jako gość"
+            accessibilityLabel={guests?'Zamknij i kontynuuj jako gość':'Zamknij'}
             accessibilityRole="button"
           >
             <MaterialCommunityIcons name="close" size={24} color={iconColor} />
@@ -301,7 +305,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
               </>
             )}
 
-            {(process.env.EXPO_PUBLIC_GOOGLE_AUTH_ENABLED === 'true' || socialProviders.length > 0) && (
+            {registration&&(process.env.EXPO_PUBLIC_GOOGLE_AUTH_ENABLED === 'true' || socialProviders.length > 0) && (
             <>
             <View style={styles.socialButtonsContainer}>
               {process.env.EXPO_PUBLIC_GOOGLE_AUTH_ENABLED === 'true' && (
@@ -344,7 +348,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                 </View>
               ) : (
                 <View style={styles.tabsRow}>
-                  <TouchableOpacity
+                  {registration&&<TouchableOpacity
                     style={[styles.tabBtn, activeTab === 'register' && styles.tabBtnActive]}
                     disabled={isLoading}
                     onPress={() => switchTab('register')}
@@ -359,7 +363,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
                     <Text style={[styles.tabBtnText, activeTab === 'register' && styles.tabBtnTextActive]}>
                       Rejestracja
                     </Text>
-                  </TouchableOpacity>
+                  </TouchableOpacity>}
 
                   <TouchableOpacity
                     style={[styles.tabBtn, activeTab === 'login' && styles.tabBtnActive]}
@@ -538,6 +542,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
               </View>
             </View>
 
+            {guests&&<>
             {/* Separator "LUB BEZ LOGOWANIA" */}
             {!isWeb && (
               <View style={styles.dividerRow}>
@@ -550,7 +555,7 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
             {/* Przycisk Trybu Gość */}
             <TouchableOpacity
               style={isWeb ? styles.webGuestBtn : styles.guestBtn}
-              onPress={() => closePanel(onContinueAsGuest)}
+              onPress={() => closePanel(guests?onContinueAsGuest:onClose)}
               activeOpacity={0.85}
               accessibilityRole="button"
               accessibilityLabel="Kontynuuj jako gość bez logowania"
@@ -573,8 +578,9 @@ export const LoginScreenModal: React.FC<LoginScreenModalProps> = ({
               )}
             </TouchableOpacity>
 
+            </>}
             {/* Stopka informacyjna i linki prawne */}
-            {!isWeb && (
+            {guests&&!isWeb && (
               <Text style={styles.footerNote}>
                 🛡️ Szanujemy Twoją prywatność. Dodawanie znalezisk nie wymaga logowania.
               </Text>

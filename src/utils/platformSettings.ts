@@ -3,6 +3,38 @@ export type Device = keyof typeof devices;
 export const tones = { info: 'Informacja', warning: 'Uwaga', urgent: 'Pilne' };
 export const colors = { info: '#075985', warning: '#9A3412', urgent: '#991B1B' };
 export const toggles = {
+  registration: [
+    'Rejestracja e-mail',
+    'Pozwala założyć konto w formularzu tej wersji aplikacji. Po wyłączeniu dotychczasowe konta nadal istnieją.',
+  ],
+  login: [
+    'Logowanie w aplikacji',
+    'Pozwala rozpocząć nową sesję. Wyłączenie ukrywa też rejestrację, ale nie wylogowuje użytkowników. Przed zmianą zachowaj dostęp administratora na innej platformie.',
+  ],
+  guests: [
+    'Przeglądanie bez konta',
+    'Po wyłączeniu przed wejściem trzeba się zalogować. Opcje konta i logowanie muszą być wtedy włączone.',
+  ],
+  map: [
+    'Mapa znalezisk',
+    'Udostępnia widok z pinezkami. Po wyłączeniu pozostaje lista. Wybór miejsca podczas dodawania ogłoszenia nadal działa.',
+  ],
+  board: [
+    'Tablica społeczności',
+    'Pokazuje wpisy, także zapisane, i pozwala korzystać z tablicy. Wyłączenie nie usuwa wpisów.',
+  ],
+  chat: [
+    'Czat sąsiedzki',
+    'Udostępnia skrzynkę i rozmowy. Wyłączenie zatrzymuje też wysyłanie, ale zachowuje wiadomości.',
+  ],
+  maintenance: [
+    'Przerwa techniczna',
+    'Zamiast aplikacji użytkownicy zobaczą komunikat o przerwie. Edytorzy mogą otworzyć panel i zakończyć przerwę.',
+  ],
+  readOnly: [
+    'Tylko do odczytu',
+    'Wstrzymuje dodawanie i zmiany ogłoszeń, wpisów, głosów oraz wiadomości. Czytanie, prywatne ustawienia i zgłaszanie problemów pozostają dostępne.',
+  ],
   guestPosts: [
     'Publikacje gości',
     'Pozwala osobom bez konta dodawać ogłoszenia i wpisy na tablicy. Wyłączenie pozostawia możliwość przeglądania.',
@@ -49,6 +81,14 @@ export type Options = Record<keyof typeof toggles, boolean> & {
 };
 export type Platforms = Partial<Record<Device, Options>>;
 export const standard: Options = {
+  registration: true,
+  login: true,
+  guests: true,
+  map: true,
+  board: true,
+  chat: true,
+  maintenance: false,
+  readOnly: false,
   welcomeText: '',
   guestPosts: true,
   giveaways: true,
@@ -68,6 +108,7 @@ export const keys = Object.keys(standard) as (keyof Options)[];
 export function validOptions(x: Options) {
   return (
     !!x &&
+    (x.guests || (x.accountsEnabled && x.login)) &&
     typeof x.welcomeText === 'string' &&
     x.welcomeText.length <= 180 &&
     Object.keys(x).length === keys.length &&
@@ -112,6 +153,14 @@ export function getOptions(p: Platforms | undefined, d: Device) {
   return x && validOptions(x) ? x : standard;
 }
 export const labels = {
+  registration: toggles.registration[0],
+  login: toggles.login[0],
+  guests: toggles.guests[0],
+  map: toggles.map[0],
+  board: toggles.board[0],
+  chat: toggles.chat[0],
+  maintenance: toggles.maintenance[0],
+  readOnly: toggles.readOnly[0],
   welcomeText: 'Powitanie',
   guestPosts: toggles.guestPosts[0],
   giveaways: toggles.giveaways[0],
@@ -129,8 +178,25 @@ export const labels = {
 };
 
 export function publicationError(o: Options, kind: string, guest: boolean) {
-  if (guest && !o.guestPosts) return 'Publikowanie bez konta jest wstrzymane. Zaloguj się, aby dodać wpis.';
+  if (o.readOnly || o.maintenance) return 'Publikowanie jest wstrzymane na czas przerwy.';
+  if (kind === 'board' && !o.board) return 'Tablica jest chwilowo niedostępna.';
+  if (guest && (!o.guests || !o.guestPosts))
+    return 'Publikowanie bez konta jest wstrzymane. Zaloguj się, aby dodać wpis.';
   if (kind === 'board') return o.boardPosts ? '' : 'Dodawanie wpisów na tablicy jest wstrzymane.';
   if (kind === 'oddam') return o.giveaways ? '' : 'Dodawanie ofert Oddam jest wstrzymane.';
   return o.streetPosts ? '' : 'Dodawanie Wystawek jest wstrzymane.';
+}
+
+export function allowedView<T extends string>(view: T, options: Options, fallback: T): T {
+  return (view === 'map' && !options.map) ||
+    (view === 'board' && !options.board) ||
+    (view === 'chat' && !options.chat)
+    ? fallback
+    : view;
+}
+export function entryMode(o: Options, member: boolean, editor: boolean) {
+  if (editor) return 'normal';
+  if (o.maintenance) return 'maintenance';
+  if (!member && !o.guests) return 'login';
+  return 'normal';
 }

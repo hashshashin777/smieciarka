@@ -1,3 +1,4 @@
+import {allowedView,type Options} from '../utils/platformSettings';
 import { mapListings, type GlobalSettings } from '../utils/globalSettings';
 import { ListingsMenu } from './ListingsMenu';
 import { AccountAvatar } from './AccountAvatar';
@@ -45,6 +46,7 @@ import { DesktopChatView } from './DesktopChatView';
 
 
 interface DesktopWebLayoutProps {
+  options: Options;
   items: PostItem[];
   boardPosts: BoardPost[];
   savedItemIds: string[];
@@ -87,6 +89,7 @@ interface DesktopWebLayoutProps {
 type DesktopTab = 'all' | 'wystawka' | 'oddam' | 'board' | 'map' | 'saved' | 'chat';
 
 export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
+  options,
   items,
   boardPosts,
   savedItemIds,
@@ -135,7 +138,8 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   const results = React.useRef<HTMLElement>(null);
   const compact = useWindowDimensions().width < 1020;
   const linkStyle = compact ? [styles.navLink, { paddingHorizontal: 7 }] : styles.navLink;
-  const [activeTab, setActiveTab] = useState<DesktopTab>('map');
+  const [requestedTab, setActiveTab] = useState<DesktopTab>('map');
+  const activeTab=allowedView(requestedTab,options,'all');
   const [localSearch, setLocalSearch] = useState(searchQuery);
 
 
@@ -1110,7 +1114,8 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
           </View>
 
           {/* WIDOK: INTERAKTYWNA MAPA (Domyślny widok pulpitu WWW) */}
-          {activeTab === 'map' && (
+          {requestedTab!==activeTab&&<Text style={{color:'#334155',padding:12}}>Ta sekcja jest niedostępna. Pokazujemy listę ogłoszeń.</Text>}
+        {activeTab === 'map' && (
             <View style={styles.mapTabWrapper}>
               <View style={styles.mapTabHeader}>
                 <View>

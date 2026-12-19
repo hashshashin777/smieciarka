@@ -1,4 +1,4 @@
-import {publicationError,getOptions,activeNotice,colors,tones} from './src/utils/platformSettings';
+import {entryMode,allowedView,publicationError,getOptions,activeNotice,colors,tones} from './src/utils/platformSettings';
 import { AdminTimeControls } from './src/components/AdminTimeControls';
 import { Modal as ConfigModal } from 'react-native';
 import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalSettings';
@@ -205,7 +205,7 @@ export default function App() {
   const [pendingDeepLinkItemId, setPendingDeepLinkItemId] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<'all' | ItemType>('all');
   const [filterCategory, setFilterCategory] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'home' | 'map' | 'list' | 'board' | 'saved'>('home');
+  const [requestedView, setViewMode] = useState<'home' | 'map' | 'list' | 'board' | 'saved'>('home');
   const [searchQuery, setSearchQuery] = useState('');
 
   const handleSearchChange = (query: string) => {
@@ -315,7 +315,7 @@ export default function App() {
   const hidden=React.useMemo(()=>new Set(blocks.map(b=>b.target)),[blocks]);
   const items=React.useMemo(()=>allItems.filter(i=>!i.userId||!hidden.has(i.userId)),[allItems,hidden]);
   const [nowTimestamp, setNowTimestamp] = useState<number>(() => Date.now());
-  const boardPosts = React.useMemo(() => allPosts.filter(post =>
+  const visiblePosts = React.useMemo(() => allPosts.filter(post =>
     (!post.userId || !hidden.has(post.userId)) &&
     (!post.expiresAt || Date.parse(post.expiresAt) > nowTimestamp)
   ), [allPosts, hidden, nowTimestamp]);
@@ -323,6 +323,12 @@ export default function App() {
   const config = useGlobalSettings(currentUser?.id);
   const device = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
   const options = getOptions(config.platforms, device);
+  const boardPosts=options.board?visiblePosts:[];
+  const viewMode=allowedView(requestedView,options,'list');
+  const mode=entryMode(options,!!currentUser,config.editable);
+  const paused=options.readOnly||options.maintenance;
+  const policyRef=useRef(options);
+  policyRef.current=options;
   const adminSettings = React.useMemo(() => ({
     ...localSettings, ...config.settings, ...(config.platforms ? {
       adsEnabled:options.adsEnabled, autoExpireEnabled:options.autoExpireEnabled,
@@ -342,6 +348,7 @@ export default function App() {
   isChatModalVisibleRef.current = isChatModalVisible;
 
   const openChatConversation = useCallback((conversationId: string) => {
+    if(!policyRef.current.chat)return;
     setChatItem(null);
     setChatConversationId(conversationId);
     setDetailItem(null);
@@ -395,6 +402,7 @@ export default function App() {
 
   const flushing = useRef<Promise<void> | null>(null);
   const flushPendingSyncQueue = useCallback(async () => {
+    if(policyRef.current.readOnly||policyRef.current.maintenance)return;
     if (!isSupabaseConfigured) return;
     if (flushing.current) return flushing.current;
     const run = async () => {
@@ -522,6 +530,7 @@ export default function App() {
   }, []);
 
   const changeDeadline = useCallback(async (item: PostItem, action: Renewal) => {
+    if(policyRef.current.readOnly||policyRef.current.maintenance){Alert.alert('Zmiany są wstrzymane');return false;}
     if (pendingChanges.current.has(item.id)) return false;
     pendingChanges.current.add(item.id);
     try {
@@ -661,7 +670,7 @@ export default function App() {
     };
   }, []);
 
-  const chatUserId = adminSettings.accountsEnabled ? currentUser?.id : undefined;
+  const chatUserId = options.chat && adminSettings.accountsEnabled ? currentUser?.id : undefined;
   useEffect(() => {
     if (!chatUserId) return;
     return ChatRepository.subscribe({ recipientId: chatUserId }, async (conversationId) => {
@@ -1272,6 +1281,7 @@ export default function App() {
   };
 
   const handleVote = async (itemId: string, kind: 'vote_taken' | 'vote_still_there') => {
+    if(paused){Alert.alert('Tylko do odczytu','Głosowanie jest wstrzymane.');return;}
     if (pendingChanges.current.has(itemId)) return;
     pendingChanges.current.add(itemId);
     try {
@@ -1351,6 +1361,7 @@ export default function App() {
   };
 
   const handleLikeBoardPost = async (postId: string) => {
+    if(paused){Alert.alert('Tylko do odczytu','Głosowanie jest wstrzymane.');return;}
     const alreadyLiked = likedBoardPostIds.includes(postId);
     const nextLikedIds = alreadyLiked
       ? likedBoardPostIds.filter((id) => id !== postId)
@@ -1443,6 +1454,7 @@ export default function App() {
   };
 
   const handleOpenChat = (item: PostItem | null = null, profile = false) => {
+    if(!options.chat){Alert.alert('Czat jest chwilowo niedostępny');return;}
     setFromProfile(profile);
     if (!adminSettings.accountsEnabled) return;
     if (!currentUser) {
@@ -1482,6 +1494,7 @@ export default function App() {
   const handleAdminRestoreItem = (itemId: string) => restoreListings(new Set([itemId]));
 
   const archiveListings = async (ids: Set<string>, target: 'archived' | 'taken') => {
+    if(paused){Alert.alert('Zmiany są wstrzymane');return [];}
     const confirmed: string[] = [];
     for (const item of items.filter(it => ids.has(it.id))) {
       if (pendingChanges.current.has(item.id)) continue;
@@ -1759,7 +1772,7 @@ export default function App() {
   viewModeRef.current = viewMode;
 
   const navigateTabBySwipe = useCallback((direction: 'next' | 'prev') => {
-    const tabOrder: ViewMode[] = ['home', 'map', 'list', 'board', 'saved'];
+    const tabOrder = (['home','map','list','board','saved'] as ViewMode[]).filter(v=>allowedView(v,policyRef.current,'list')===v);
     const currentIdx = tabOrder.indexOf(viewModeRef.current);
     if (currentIdx === -1) return;
 
@@ -1835,6 +1848,26 @@ export default function App() {
       .catch(() => {});
   };
 
+  const authDialog=<LoginScreenModal
+    key={[options.registration,options.login,options.guests,mode].join('-')}
+    registration={options.registration&&mode!=='maintenance'}
+    guests={options.guests&&mode==='normal'}
+    login={options.login&&options.accountsEnabled}
+    visible={isLoginModalVisible && !currentUser}
+    onClose={()=>setIsLoginModalVisible(false)}
+    onLoginProvider={handleLoginProvider}
+    onLoginSuccess={handleLoginSuccess}
+    onContinueAsGuest={handleContinueAsGuest}
+  />;
+  if(mode!=='normal')return <SafeAreaProvider><SafeAreaView style={{flex:1,justifyContent:'center',padding:24,backgroundColor:'#F0FDF4'}}>
+    <View style={{alignSelf:'center',width:'100%',maxWidth:480,padding:24,borderRadius:18,backgroundColor:'white'}}>
+      <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:24,color:'#064E3B'}}>{mode==='maintenance'?'Przerwa techniczna':'Zaloguj się do Wystawki'}</Text>
+      <Text style={{color:'#334155',marginVertical:16,fontSize:16}}>{mode==='maintenance'?'Wróć za chwilę. Sprawdzamy dostępność co minutę.':'Przeglądanie bez konta jest teraz wyłączone.'}</Text>
+      {!currentUser&&options.accountsEnabled&&options.login&&<TouchableOpacity accessibilityRole="button" onPress={()=>setIsLoginModalVisible(true)}><Text style={{color:'#047857',fontWeight:'700',paddingVertical:12}}>{mode==='maintenance'?'Logowanie administratora':'Otwórz logowanie'}</Text></TouchableOpacity>}
+      {currentUser&&<TouchableOpacity accessibilityRole="button" onPress={()=>void handleSignOut()}><Text style={{color:'#047857',paddingVertical:12}}>Wyloguj się</Text></TouchableOpacity>}
+      <TouchableOpacity accessibilityRole="button" onPress={()=>void config.refresh()}><Text style={{color:'#047857',paddingVertical:12}}>Sprawdź ponownie</Text></TouchableOpacity>
+    </View>{authDialog}<PasswordRecoveryModal/><EmailConfirmationNotice/>
+  </SafeAreaView></SafeAreaProvider>;
   return (
     <SafeAreaProvider><GlobalSettingsContext.Provider value={config.settings}><DarkMode.Provider value={dark}>
       <EmailConfirmationNotice />
@@ -1988,6 +2021,8 @@ export default function App() {
             </TouchableOpacity>
           </View>
         )}
+        {paused&&<Text style={{backgroundColor:'#713F12',padding:10,color:'white',textAlign:'center'}}>{options.maintenance?'Trwa przerwa techniczna · widok edytora':'Tylko do odczytu · publikowanie i zmiany są wstrzymane'}</Text>}
+        {requestedView!==viewMode&&!isDesktopWeb&&<Text style={{color:'#334155',backgroundColor:'#E2E8F0',padding:8}}>Ta sekcja jest niedostępna. Pokazujemy listę ogłoszeń.</Text>}
         {!!options.welcomeText.trim() && options.welcomeText!==closedGreeting && (
           <View style={[styles.orangeBanner,{backgroundColor:'#065F46'}]}>
             <Text style={styles.bannerText}>{options.welcomeText}</Text>
@@ -2005,7 +2040,7 @@ export default function App() {
           </View>
         )}
         {isDesktopWeb ? (
-          <DesktopWebLayout
+          <DesktopWebLayout options={options}
             onOpenConfig={config.editable ? () => showConfig(true) : undefined}
             items={items.filter((i) => isItemActive(i) && !isAuthorBlocked(i.authorName))}
             boardPosts={boardPosts.filter((p) => !isAuthorBlocked(p.authorName))}
@@ -2021,8 +2056,8 @@ export default function App() {
             gpsCityName={gpsCityName}
             onOpenCityPicker={() => setIsCityModalVisible(true)}
             onOpenDetail={(item) => setDetailItem(item)}
-            onOpenAddModal={() => setIsAddModalVisible(true)}
-            onOpenBoardModal={() => setIsAddBoardModalVisible(true)}
+            onOpenAddModal={() => paused?Alert.alert('Dodawanie ogłoszeń jest wstrzymane'):setIsAddModalVisible(true)}
+            onOpenBoardModal={() => paused||!options.board?Alert.alert('Dodawanie wpisów jest wstrzymane'):setIsAddBoardModalVisible(true)}
             onToggleSaveItem={(item) => handleToggleSaveItem(item.id)}
             onToggleSaveBoardPost={(post) => handleToggleSaveBoardPost(post.id)}
             onStillThere={(itemId) => handleVoteStillThere(itemId)}
@@ -2112,7 +2147,7 @@ export default function App() {
               onOpenSaved={() => setViewMode('saved')}
               onOpenBoard={() => setViewMode('board')}
               onOpenMessages={() => handleOpenChat()}
-              onAddNew={() => setIsAddModalVisible(true)}
+              onAddNew={() => paused?Alert.alert('Dodawanie ogłoszeń jest wstrzymane'):setIsAddModalVisible(true)}
               onOpenDetail={(item) => setDetailItem(item)}
               savedCount={savedItemIds.length + savedBoardPostIds.length}
               wystawkaCount={wystawkaCount}
@@ -2352,7 +2387,7 @@ export default function App() {
               searchQuery={searchQuery}
               likedPostIds={likedBoardPostIds}
               onLikeToggle={handleLikeBoardPost}
-              onOpenAddPost={() => setIsAddBoardModalVisible(true)}
+              onOpenAddPost={() => paused||!options.board?Alert.alert('Dodawanie wpisów jest wstrzymane'):setIsAddBoardModalVisible(true)}
               savedPostIds={savedBoardPostIds}
               onToggleSavePost={handleToggleSaveBoardPost}
               isRefreshing={isCloudRefreshing}
@@ -2446,9 +2481,9 @@ export default function App() {
             ]}
             onPress={() => {
               if (viewMode === 'board') {
-                setIsAddBoardModalVisible(true);
+                paused||!options.board?Alert.alert('Dodawanie wpisów jest wstrzymane'):setIsAddBoardModalVisible(true);
               } else {
-                setIsAddModalVisible(true);
+                paused?Alert.alert('Dodawanie ogłoszeń jest wstrzymane'):setIsAddModalVisible(true);
               }
             }}
             activeOpacity={0.85}
@@ -2551,7 +2586,7 @@ export default function App() {
         {/* Modals */}
         <AddItemModal
           key={`${autoExpireHours}-${autoExpireOddamDays}`}
-          visible={isAddModalVisible}
+          visible={isAddModalVisible&&!paused}
           onClose={() => setIsAddModalVisible(false)}
           onAddItem={handleAddItem}
           userCoords={gpsCoords}
@@ -2562,7 +2597,7 @@ export default function App() {
         <AddBoardPostModal
           key={adminSettings.boardDays}
           boardDays={adminSettings.boardDays}
-          visible={isAddBoardModalVisible}
+          visible={isAddBoardModalVisible&&options.board&&!paused}
           onClose={() => setIsAddBoardModalVisible(false)}
           onAddPost={handleAddBoardPost}
         />
@@ -2611,20 +2646,12 @@ export default function App() {
         />
 
         {/* Modal Logowania / Rejestracji */}
-        {adminSettings.accountsEnabled && (
-          <LoginScreenModal
-            visible={isLoginModalVisible}
-            onClose={() => setIsLoginModalVisible(false)}
-            onLoginProvider={handleLoginProvider}
-            onLoginSuccess={handleLoginSuccess}
-            onContinueAsGuest={handleContinueAsGuest}
-          />
-        )}
+        {adminSettings.accountsEnabled && authDialog}
 
         {/* Modal czatu sąsiedzkiego o wystawce */}
-        <ItemChatModal sendEnabled={options.chatSend}
+        <ItemChatModal sendEnabled={options.chatSend&&!paused}
           fromProfile={fromProfile}
-          visible={isChatModalVisible}
+          visible={isChatModalVisible&&options.chat}
           onClose={() => setIsChatModalVisible(false)}
           item={chatItem}
           conversationId={chatConversationId}
