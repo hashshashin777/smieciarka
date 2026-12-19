@@ -1,3 +1,4 @@
+import { durationOptions } from '../utils/timeSettings';
 import { WYSTAWKA_HOURS, ODDAM_DAYS, listingDeadline } from '../utils/listingExpiry';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import { geocodePickupAddress } from '../services/pickupGeocoding';
@@ -691,13 +692,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
               </Text>
               <View style={styles.durationChipsRow}>
                 {type === 'oddam'
-                  ? [
-                      { label: '1 dzień', value: 1 },
-                      { label: '3 dni', value: 3 },
-                      { label: '7 dni', value: 7 },
-                      { label: '14 dni', value: 14 },
-                      { label: '30 dni (zalecane)', value: ODDAM_DAYS },
-                    ].map((opt) => (
+                  ? durationOptions([1, 3, 7, 14, 30], autoExpireOddamDays, true).map((opt) => (
                       <TouchableOpacity
                         key={opt.value}
                         style={[
@@ -717,13 +712,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                         </Text>
                       </TouchableOpacity>
                     ))
-                  : [
-                      { label: '2 godz.', value: 2 },
-                      { label: '4 godz.', value: 4 },
-                      { label: '6 godz.', value: 6 },
-                      { label: '12 godz. (zalecane)', value: WYSTAWKA_HOURS },
-                      { label: '24 godz.', value: 24 },
-                    ].map((opt) => (
+                  : durationOptions([2, 4, 6, 12, 24], autoExpireHours, false).map((opt) => (
                       <TouchableOpacity
                         key={opt.value}
                         style={[

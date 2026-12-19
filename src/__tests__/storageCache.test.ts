@@ -113,6 +113,13 @@ describe('StorageCache and neighborhood helpers', () => {
     expect(await StorageCache.getAdminSettings()).toMatchObject(old);
   });
 
+  it('preserves all six time settings across a reload', async () => {
+    const settings = { ...await StorageCache.getAdminSettings(), autoExpireHours: 9, autoExpireOddamDays: 26,
+      extensionHours: 5, boardDays: 16, reminderHours: 7, expiringWindowHours: 36 };
+    expect(await StorageCache.saveAdminSettings(settings)).toBe(true);
+    expect(await StorageCache.getAdminSettings()).toMatchObject(settings);
+  });
+
   it('handles AdminSettings with autoExpireOddamDays correctly', async () => {
     const defaultSettings = await StorageCache.getAdminSettings();
     expect(defaultSettings.autoExpireHours).toBe(12);

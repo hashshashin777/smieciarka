@@ -15,7 +15,7 @@ import {
   KeyboardAvoidingView,
   Image,
 } from 'react-native';
-import Slider from '@react-native-community/slider';
+import { AdminTimeControls } from './AdminTimeControls';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -681,6 +681,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     onUpdateBoardPost={onUpdateBoardPost}
                     onDeleteBoardPost={onDeleteBoardPost}
                     onToggleBlockAuthor={onToggleBlockAuthor}
+                    extensionHours={adminSettings.extensionHours}
                     autoExpireHours={adminSettings.autoExpireHours}
                     autoExpireOddamDays={adminSettings.autoExpireOddamDays}
                     currentActorName="Administrator"
@@ -852,101 +853,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         />
                       </View>
 
-                      {adminSettings.autoExpireEnabled && (
-                        <>
-                          <View style={styles.sliderSectionBox}>
-                            <View style={styles.sliderHeaderRow}>
-                              <Text style={styles.sliderLabelTitle}>Czas wygasania wystawek:</Text>
-                              <View style={styles.sliderBadge}>
-                                <MaterialCommunityIcons name="clock-outline" size={14} color="#059669" />
-                                <Text style={styles.sliderBadgeText}>
-                                  {adminSettings.autoExpireHours ?? WYSTAWKA_HOURS}{' '}
-                                  {(adminSettings.autoExpireHours ?? WYSTAWKA_HOURS) === 1
-                                    ? 'godzina'
-                                    : (adminSettings.autoExpireHours ?? WYSTAWKA_HOURS) < 5
-                                    ? 'godziny'
-                                    : 'godzin'}
-                                </Text>
-                              </View>
-                            </View>
-
-                            <Slider
-                              style={styles.adminSlider}
-                              minimumValue={1}
-                              maximumValue={72}
-                              step={1}
-                              value={adminSettings.autoExpireHours ?? WYSTAWKA_HOURS}
-                              onValueChange={(val) => {
-                                onUpdateAdminSettings({
-                                  ...adminSettings,
-                                  autoExpireHours: Math.round(val),
-                                });
-                              }}
-                              minimumTrackTintColor="#059669"
-                              maximumTrackTintColor="#CBD5E1"
-                              thumbTintColor="#059669"
-                            />
-
-                            <View style={styles.sliderTicksRow}>
-                              <Text style={styles.sliderTickText}>1h</Text>
-                              <Text style={styles.sliderTickText}>6h</Text>
-                              <Text style={styles.sliderTickText}>12h</Text>
-                              <Text style={styles.sliderTickText}>24h</Text>
-                              <Text style={styles.sliderTickText}>48h</Text>
-                              <Text style={styles.sliderTickText}>72h</Text>
-                            </View>
-                          </View>
-
-                          <View
-                            style={[
-                              styles.sliderSectionBox,
-                              {
-                                borderTopWidth: 1,
-                                borderTopColor: '#F1F5F9',
-                                marginTop: 14,
-                                paddingTop: 14,
-                              },
-                            ]}
-                          >
-                            <View style={styles.sliderHeaderRow}>
-                              <Text style={styles.sliderLabelTitle}>Czas ważności „Oddam za darmo”:</Text>
-                              <View style={[styles.sliderBadge, { backgroundColor: '#FEF3C7' }]}>
-                                <MaterialCommunityIcons name="calendar-clock" size={14} color="#D97706" />
-                                <Text style={[styles.sliderBadgeText, { color: '#B45309' }]}>
-                                  {adminSettings.autoExpireOddamDays ?? ODDAM_DAYS}{' '}
-                                  {(adminSettings.autoExpireOddamDays ?? ODDAM_DAYS) === 1 ? 'dzień' : 'dni'}
-                                </Text>
-                              </View>
-                            </View>
-
-                            <Slider
-                              style={styles.adminSlider}
-                              minimumValue={1}
-                              maximumValue={60}
-                              step={1}
-                              value={adminSettings.autoExpireOddamDays ?? ODDAM_DAYS}
-                              onValueChange={(val) => {
-                                onUpdateAdminSettings({
-                                  ...adminSettings,
-                                  autoExpireOddamDays: Math.round(val),
-                                });
-                              }}
-                              minimumTrackTintColor="#D97706"
-                              maximumTrackTintColor="#CBD5E1"
-                              thumbTintColor="#D97706"
-                            />
-
-                            <View style={styles.sliderTicksRow}>
-                              <Text style={styles.sliderTickText}>1d</Text>
-                              <Text style={styles.sliderTickText}>7d</Text>
-                              <Text style={styles.sliderTickText}>14d</Text>
-                              <Text style={styles.sliderTickText}>21d</Text>
-                              <Text style={styles.sliderTickText}>30d</Text>
-                              <Text style={styles.sliderTickText}>60d</Text>
-                            </View>
-                          </View>
-                        </>
-                      )}
+                      <AdminTimeControls
+                        settings={adminSettings}
+                        save={values => onUpdateAdminSettings({ ...adminSettings, ...values })}
+                      />
                     </View>
 
                     <Text style={styles.sectionTitle}>Narzędzia serwisowe</Text>
@@ -1302,50 +1212,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#64748B',
     marginTop: 2,
-  },
-  sliderSectionBox: {
-    marginTop: 10,
-  },
-  sliderHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  sliderLabelTitle: {
-    fontFamily: APP_FONT,
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#334155',
-  },
-  sliderBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  sliderBadgeText: {
-    fontSize: 11.5,
-    fontFamily: APP_FONT,
-    fontWeight: '700',
-    color: '#047857',
-  },
-  adminSlider: {
-    width: '100%',
-    height: 40,
-  },
-  sliderTicksRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-  },
-  sliderTickText: {
-    fontSize: 10.5,
-    fontFamily: APP_FONT,
-    color: '#94A3B8',
   },
   counterControlRow: {
     flexDirection: 'row',

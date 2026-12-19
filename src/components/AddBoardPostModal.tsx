@@ -1,3 +1,4 @@
+import { durationOptions } from '../utils/timeSettings';
 import React, { useState } from 'react';
 import {
   View,
@@ -18,12 +19,14 @@ import { BOARD_TAGS } from '../constants/boardTags';
 import { THEME } from '../constants/categories';
 
 interface AddBoardPostModalProps {
+  boardDays: number;
   visible: boolean;
   onClose: () => void;
   onAddPost: (newPost: BoardPost) => void;
 }
 
 export const AddBoardPostModal: React.FC<AddBoardPostModalProps> = ({
+  boardDays,
   visible,
   onClose,
   onAddPost,
@@ -34,7 +37,7 @@ export const AddBoardPostModal: React.FC<AddBoardPostModalProps> = ({
   const [authorName, setAuthorName] = useState('');
   const [locationArea, setLocationArea] = useState('');
   const [contactInfo, setContactInfo] = useState('');
-  const [durationDays, setDurationDays] = useState<number>(14);
+  const [durationDays, setDurationDays] = useState<number>(boardDays);
 
   const resetForm = () => {
     setTag('szukam');
@@ -43,7 +46,7 @@ export const AddBoardPostModal: React.FC<AddBoardPostModalProps> = ({
     setAuthorName('');
     setLocationArea('');
     setContactInfo('');
-    setDurationDays(14);
+    setDurationDays(boardDays);
   };
 
   const handleSubmit = () => {
@@ -194,13 +197,7 @@ export const AddBoardPostModal: React.FC<AddBoardPostModalProps> = ({
                 Wybierz, przez jaki czas wpis ma być widoczny na tablicy sąsiedzkiej:
               </Text>
               <View style={styles.durationChipsRow}>
-                {[
-                  { label: '3 dni', value: 3 },
-                  { label: '7 dni', value: 7 },
-                  { label: '14 dni (standard)', value: 14 },
-                  { label: '30 dni', value: 30 },
-                  { label: '60 dni', value: 60 },
-                ].map((opt) => (
+                {durationOptions([3, 7, 14, 30, 60], boardDays, true).map((opt) => (
                   <TouchableOpacity
                     key={opt.value}
                     style={[

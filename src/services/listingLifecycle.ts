@@ -1,10 +1,11 @@
+import { timeDefaults } from '../utils/timeSettings';
 import type { PostItem } from '../types';
 import { fail, ok, type AppResult } from '../types/result';
 import { listingDeadline, listingExpiryMs } from '../utils/listingExpiry';
 import { mapCloudRowToPostItem, supabase, type CloudItemRow } from './supabase';
 import { StorageCache } from './storageCache';
 
-type Timing = { autoExpireHours: number; autoExpireOddamDays: number };
+type Timing = { autoExpireHours: number; autoExpireOddamDays: number; extensionHours?: number };
 export type Renewal = 'extend' | 'restore';
 
 export function renewalFor(item: PostItem, now: number, settings: Timing): Renewal {
@@ -28,7 +29,7 @@ export async function renewListing(
   }
 
   const end = action === 'extend'
-    ? previous + 2 * 3_600_000
+    ? previous + (settings.extensionHours ?? timeDefaults.extensionHours) * 3_600_000
     : listingDeadline(item.type, now, autoExpireHours, autoExpireOddamDays);
   const expires_at = new Date(end).toISOString();
   // Match the exact snapshot the user saw. A duplicate request must not add another two hours.

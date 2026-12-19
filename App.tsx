@@ -69,7 +69,7 @@ import { BannerSlotId } from './src/constants/banners';
 import { calculateDistance } from './src/utils/helpers';
 import { AuthService } from './src/services/authService';
 import { ChatRepository } from './src/services/chatRepository';
-import { BoardRepository, CloudBoardRow, mapCloudRowToBoardPost } from './src/services/boardRepository';
+import { BoardRepository, CloudBoardRow, mergeBoardDeadline, mapCloudRowToBoardPost } from './src/services/boardRepository';
 import { useAndroidBackHandler } from './src/hooks/useAndroidBackHandler';
 import { useDeepLinks } from './src/hooks/useDeepLinks';
 import { STRINGS_PL } from './src/i18n/pl';
@@ -87,7 +87,7 @@ import {
   isDistanceInNeighborhood,
 } from './src/services/storageCache';
 import {
-  ACTION_EXTEND_TWO_HOURS,
+  ACTION_EXTEND_LISTING,
   cancelOddamExpiryReminder,
   formatRadarSummary,
   matchesRadarCriteria,
@@ -310,7 +310,11 @@ export default function App() {
   };
   const hidden=React.useMemo(()=>new Set(blocks.map(b=>b.target)),[blocks]);
   const items=React.useMemo(()=>allItems.filter(i=>!i.userId||!hidden.has(i.userId)),[allItems,hidden]);
-  const boardPosts=React.useMemo(()=>allPosts.filter(i=>!i.userId||!hidden.has(i.userId)),[allPosts,hidden]);
+  const [nowTimestamp, setNowTimestamp] = useState<number>(() => Date.now());
+  const boardPosts = React.useMemo(() => allPosts.filter(post =>
+    (!post.userId || !hidden.has(post.userId)) &&
+    (!post.expiresAt || Date.parse(post.expiresAt) > nowTimestamp)
+  ), [allPosts, hidden, nowTimestamp]);
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
   const isChatModalVisibleRef = useRef(isChatModalVisible);
@@ -350,7 +354,6 @@ export default function App() {
   }, []);
 
   // Okresowy znacznik czasu do czystego sprawdzania wygaśnięcia wystawek
-  const [nowTimestamp, setNowTimestamp] = useState<number>(() => Date.now());
   useEffect(() => {
     const interval = setInterval(() => {
       setNowTimestamp(Date.now());
@@ -435,8 +438,12 @@ export default function App() {
     }
 
     if (boardRes.ok && boardRes.data.length > 0) {
-      setBoardPosts(boardRes.data);
-      StorageCache.saveCachedBoardPosts(boardRes.data);
+      setBoardPosts(prev => {
+        const cached = new Map(prev.map(post => [post.id, post]));
+        const next = boardRes.data.map(post => mergeBoardDeadline(post, cached.get(post.id)));
+        StorageCache.saveCachedBoardPosts(next);
+        return next;
+      });
     }
   }, [applyListingPage, flushPendingSyncQueue]);
 
@@ -528,7 +535,7 @@ export default function App() {
     setExtendingItemId(itemId);
     try {
       if (await changeDeadline(item, action)) {
-        Alert.alert(action === 'extend' ? 'Przedłużono o 2 godziny' : 'Przywrócono ogłoszenie');
+        Alert.alert(action === 'extend' ? `Przedłużono o ${adminSettings.extensionHours} godz.` : 'Przywrócono ogłoszenie');
       } else {
         Alert.alert('Nie potwierdzono zmiany', 'Sprawdź połączenie i aktualny termin ogłoszenia.');
       }
@@ -537,7 +544,7 @@ export default function App() {
     }
   }, [adminSettings, changeDeadline]);
 
-  // Rejestracja powiadomień Push + obsługa kliknięcia powiadomienia / akcji "Przedłuż o 2 godziny"
+  // Rejestracja powiadomień Push + obsługa kliknięcia powiadomienia
   useEffect(() => {
     StorageCache.getNotifications().then(setNotificationsLog).catch(() => {});
   }, []);
@@ -561,7 +568,7 @@ export default function App() {
 
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as
-        | { kind?: string; itemId?: string; expiresAt?: string; conversationId?: string; recipientId?: string }
+        | { kind?: string; itemId?: string; extensionHours?: number; expiresAt?: string; conversationId?: string; recipientId?: string }
         | undefined;
       if (data?.kind === 'chat_message') {
         if (typeof data.conversationId === 'string' && data.recipientId === currentUserRef.current?.id) {
@@ -572,7 +579,7 @@ export default function App() {
       const itemId = typeof data?.itemId === 'string' ? data.itemId : null;
       if (!itemId) return;
 
-      if (response.actionIdentifier === ACTION_EXTEND_TWO_HOURS && typeof data?.expiresAt === 'string') {
+      if (response.actionIdentifier === ACTION_EXTEND_LISTING && data?.extensionHours === adminSettings.extensionHours && typeof data?.expiresAt === 'string') {
         void handleExtendOddam(itemId, data.expiresAt);
         return;
       }
@@ -583,7 +590,7 @@ export default function App() {
     return () => {
       subscription.remove();
     };
-  }, [handleExtendOddam, handleOpenItemById, openChatConversation]);
+  }, [adminSettings.extensionHours, handleExtendOddam, handleOpenItemById, openChatConversation]);
 
   // Supabase Realtime: Radar Skarbów (nowe wystawki)
   useEffect(() => {
@@ -658,7 +665,7 @@ export default function App() {
         if (!isUserOwned) continue;
 
         if (expiryEnabled) {
-          await scheduleOddamExpiryReminder(item, true);
+          await scheduleOddamExpiryReminder(item, true, adminSettings);
         } else {
           await cancelOddamExpiryReminder(item.id);
         }
@@ -669,7 +676,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [items, currentUser, neighborhoodSettings.expiryAlertsEnabled]);
+  }, [items, currentUser, neighborhoodSettings.expiryAlertsEnabled, adminSettings]);
 
   useEffect(() => {
     if (!pendingDeepLinkItemId) return;
@@ -977,7 +984,7 @@ export default function App() {
             } else if (payload.eventType === 'UPDATE' && payload.new) {
               const updatedPost = mapCloudRowToBoardPost(payload.new as CloudBoardRow);
               setBoardPosts((prev) => {
-                const next = prev.map((p) => (p.id === updatedPost.id ? updatedPost : p));
+                const next = prev.map((p) => (p.id === updatedPost.id ? mergeBoardDeadline(updatedPost, p) : p));
                 StorageCache.saveCachedBoardPosts(next);
                 return next;
               });
@@ -1416,7 +1423,9 @@ export default function App() {
   const handleUpdateAdminSettings = (next: AdminSettings) => {
     setAdminSettings(next);
     setShowBetaNotice(next.bannerEnabled);
-    StorageCache.saveAdminSettings(next);
+    void StorageCache.saveAdminSettings(next).then(saved => {
+      if (!saved) Alert.alert('Nie zapisano ustawień', 'Zmiany działają tylko do ponownego uruchomienia aplikacji.');
+    });
   };
 
   const restoreListings = async (ids: Set<string>) => {
@@ -1776,7 +1785,7 @@ export default function App() {
     );
     if (!isOwned || !item.expiresAt) return false;
     const msLeft = new Date(item.expiresAt).getTime() - Date.now();
-    return msLeft <= 48 * 60 * 60 * 1000;
+    return msLeft <= adminSettings.expiringWindowHours * 60 * 60 * 1000;
   });
 
   const visibleNotifications = notificationsLog.filter((notification) =>
@@ -1857,7 +1866,7 @@ export default function App() {
                               onPress={() => void handleExtendOddam(item.id)}
                             >
                               <Text style={styles.renewBtnText}>
-                                {isBusy ? 'Zapisywanie...' : expired ? 'Przywróć' : 'Przedłuż o 2 godziny'}
+                                {isBusy ? 'Zapisywanie...' : expired ? 'Przywróć' : `Przedłuż o ${adminSettings.extensionHours} godz.`}
                               </Text>
                             </TouchableOpacity>
                             <TouchableOpacity
@@ -2517,12 +2526,15 @@ export default function App() {
         />
 
         <AddBoardPostModal
+          key={adminSettings.boardDays}
+          boardDays={adminSettings.boardDays}
           visible={isAddBoardModalVisible}
           onClose={() => setIsAddBoardModalVisible(false)}
           onAddPost={handleAddBoardPost}
         />
 
         <ItemDetailModal
+          extensionHours={adminSettings.extensionHours}
           item={detailItem}
           visible={!!detailItem}
           onClose={() => setDetailItem(null)}
@@ -2543,6 +2555,8 @@ export default function App() {
         />
 
         <NeighborhoodModal
+          extensionHours={adminSettings.extensionHours}
+          reminderHours={adminSettings.reminderHours}
           visible={isNeighborhoodModalVisible}
           onClose={() => setIsNeighborhoodModalVisible(false)}
           settings={neighborhoodSettings}

@@ -39,6 +39,7 @@ interface ItemDetailModalProps {
   onBlockAuthor?: (authorName: string) => void;
   onDeleteItem?: (itemId: string) => void | Promise<void>;
   onArchiveItem?: (itemId: string) => void | Promise<void>;
+  extensionHours: number;
   onExtendOddam?: (itemId: string) => void | Promise<void>;
 }
 
@@ -59,6 +60,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onBlockAuthor,
   onDeleteItem,
   onArchiveItem,
+  extensionHours,
   onExtendOddam,
 }) => {
   const styles=useThemeStyles(baseStyles);
@@ -562,10 +564,10 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                       style={styles.ownerArchiveBtn}
                       onPress={() => void onExtendOddam(item.id)}
                       accessibilityRole="button"
-                      accessibilityLabel={item.status === 'expired' || countdown.isExpired ? 'Przywróć ogłoszenie' : 'Przedłuż ogłoszenie o 2 godziny'}
+                      accessibilityLabel={item.status === 'expired' || countdown.isExpired ? 'Przywróć ogłoszenie' : `Przedłuż ogłoszenie o ${extensionHours} godz.`}
                     >
                       <MaterialCommunityIcons name="clock-plus-outline" size={16} color="#047857" />
-                      <Text style={styles.ownerArchiveBtnText}>{item.status === 'expired' || countdown.isExpired ? 'Przywróć' : 'Przedłuż o 2 godziny'}</Text>
+                      <Text style={styles.ownerArchiveBtnText}>{item.status === 'expired' || countdown.isExpired ? 'Przywróć' : `Przedłuż o ${extensionHours} godz.`}</Text>
                     </TouchableOpacity>
                   )}
                   {item.status === 'active' && onArchiveItem && (

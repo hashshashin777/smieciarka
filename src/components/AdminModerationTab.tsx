@@ -63,6 +63,7 @@ export interface AdminModerationTabProps {
   onUpdateBoardPost: (updatedPost: BoardPost) => void;
   onDeleteBoardPost: (postId: string) => void;
   onToggleBlockAuthor: (authorName: string) => void;
+  extensionHours: number;
   autoExpireHours?: number;
   autoExpireOddamDays?: number;
   currentActorName?: string;
@@ -83,6 +84,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
   onUpdateBoardPost,
   onDeleteBoardPost,
   onToggleBlockAuthor,
+  extensionHours,
   autoExpireHours = WYSTAWKA_HOURS,
   autoExpireOddamDays = ODDAM_DAYS,
   currentActorName = 'Moderator',
@@ -428,7 +430,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
 
       Alert.alert(
         'Zmień ważność ogłoszeń',
-        `Aktywne ogłoszenia zostaną przedłużone o 2 godziny. Pozostałe wrócą na mapę na ${autoExpireHours} godz. (Wystawka) lub ${autoExpireOddamDays} dni (Oddam).`,
+        `Aktywne ogłoszenia zostaną przedłużone o ${extensionHours} godz. Pozostałe wrócą na mapę na ${autoExpireHours} godz. (Wystawka) lub ${autoExpireOddamDays} dni (Oddam).`,
         [
           { text: 'Anuluj', style: 'cancel' },
           {
@@ -450,6 +452,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                   requested: selectedIds.length,
                   countWystawka,
                   countOddam,
+                  extensionHours,
                   autoExpireHours,
                   autoExpireOddamDays,
                 },
@@ -1428,7 +1431,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                   >
                     <MaterialCommunityIcons name="refresh" size={14} color="#047857" />
                     <Text style={[styles.modActionBtnText, { color: '#047857' }]}>
-                      {active ? '+2 godz.' : 'Przywróć'}
+                      {active ? `+${extensionHours} godz.` : 'Przywróć'}
                     </Text>
                   </TouchableOpacity>
 

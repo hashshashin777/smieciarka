@@ -42,6 +42,14 @@ describe('confirmed listing changes', () => {
     expect((await archiveListing(item, 'archived')).ok).toBe(false);
   });
 
+  it('uses the administrator extension without replacing the original deadline', async () => {
+    const expires_at = new Date(now + 31 * 3_600_000).toISOString();
+    const q = server({ id: item.id, status: 'active', expires_at });
+    const result = await renewListing(item, 'extend', { ...settings, extensionHours: 7 }, now);
+    expect(result.ok).toBe(true);
+    expect(q.update).toHaveBeenCalledWith({ expires_at });
+  });
+
   it('adds two hours to the previous deadline, without resetting votes', async () => {
     const expires_at = new Date(now + 26 * 3600000).toISOString();
     const q = server({ id: item.id, status: 'active', expires_at });

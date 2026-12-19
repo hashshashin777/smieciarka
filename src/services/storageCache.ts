@@ -1,3 +1,4 @@
+import { timeDefaults, readTimes, type TimeSettings } from '../utils/timeSettings';
 import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
@@ -40,12 +41,10 @@ const KEYS = {
   SCHEDULED_EXPIRY_NOTIFS: 'smieciarka_scheduled_expiry_notifs_v1',
 };
 
-export interface AdminSettings {
+export interface AdminSettings extends TimeSettings {
   accountsEnabled: boolean;
   adsEnabled: boolean;
   autoExpireEnabled: boolean;
-  autoExpireHours: number;
-  autoExpireOddamDays: number;
   bannerEnabled: boolean;
   bannerText: string;
   usersCount: number;
@@ -62,8 +61,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   accountsEnabled: ACCOUNTS_ENABLED,
   adsEnabled: true,
   autoExpireEnabled: true,
-  autoExpireHours: WYSTAWKA_HOURS,
-  autoExpireOddamDays: ODDAM_DAYS,
+  ...timeDefaults,
   bannerEnabled: true,
   bannerText: DEFAULT_BETA_BANNER_TEXT,
   usersCount: 1,
@@ -592,16 +590,7 @@ export const StorageCache = {
             typeof parsed.autoExpireEnabled === 'boolean'
               ? parsed.autoExpireEnabled
               : DEFAULT_ADMIN_SETTINGS.autoExpireEnabled,
-          autoExpireHours:
-            typeof parsed.autoExpireHours === 'number' && parsed.autoExpireHours >= 1 && parsed.autoExpireHours <= 72
-              ? Math.round(parsed.autoExpireHours)
-              : DEFAULT_ADMIN_SETTINGS.autoExpireHours,
-          autoExpireOddamDays:
-            typeof parsed.autoExpireOddamDays === 'number' &&
-            parsed.autoExpireOddamDays >= 1 &&
-            parsed.autoExpireOddamDays <= 60
-              ? Math.round(parsed.autoExpireOddamDays)
-              : DEFAULT_ADMIN_SETTINGS.autoExpireOddamDays,
+          ...readTimes(parsed),
           bannerEnabled:
             typeof parsed.bannerEnabled === 'boolean'
               ? parsed.bannerEnabled
@@ -634,11 +623,12 @@ export const StorageCache = {
     return { ...DEFAULT_ADMIN_SETTINGS };
   },
 
-  async saveAdminSettings(settings: AdminSettings): Promise<void> {
+  async saveAdminSettings(settings: AdminSettings): Promise<boolean> {
     try {
       await AsyncStorage.setItem(KEYS.ADMIN_SETTINGS, JSON.stringify({ ...settings, expiryDefaultsVersion: 2 }));
+      return true;
     } catch {
-      // Ignore write error
+      return false;
     }
   },
 

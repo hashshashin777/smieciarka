@@ -1,3 +1,4 @@
+import { timeDefaults } from '../utils/timeSettings';
 import { Platform } from 'react-native';
 import {
   AndroidImportance,
@@ -22,7 +23,7 @@ import {
 } from './storageCache';
 
 export const ODDAM_EXPIRY_CATEGORY_ID = 'oddam-expiring';
-export const ACTION_EXTEND_TWO_HOURS = 'EXTEND_TWO_HOURS';
+export const ACTION_EXTEND_LISTING = 'EXTEND_LISTING';
 
 const EAS_PROJECT_ID = '738e24c1-7ede-4796-bdd8-8797d7b3d047';
 
@@ -72,8 +73,8 @@ export async function ensureNotificationSetup(): Promise<void> {
     categoriesInitialized = true;
     await setNotificationCategoryAsync(ODDAM_EXPIRY_CATEGORY_ID, [
       {
-        identifier: ACTION_EXTEND_TWO_HOURS,
-        buttonTitle: 'Przedłuż o 2 godziny',
+        identifier: ACTION_EXTEND_LISTING,
+        buttonTitle: 'Przedłuż ogłoszenie',
         options: {
           opensAppToForeground: true,
         },
@@ -297,7 +298,8 @@ export async function cancelOddamExpiryReminder(itemId: string): Promise<void> {
 
 export async function scheduleOddamExpiryReminder(
   item: PostItem,
-  expiryAlertsEnabled = true
+  expiryAlertsEnabled = true,
+  { reminderHours, extensionHours } = timeDefaults,
 ): Promise<void> {
   if (!expiryAlertsEnabled) return;
   if (item.type !== 'oddam' || item.status !== 'active' || !item.expiresAt) return;
@@ -308,8 +310,7 @@ export async function scheduleOddamExpiryReminder(
   const nowMs = Date.now();
   if (expiresMs <= nowMs) return;
 
-  // Przypomnienie 24h przed wygaśnięciem (lub za 10s jeśli zostało < 24h)
-  const triggerMs = expiresMs - 24 * 60 * 60 * 1000;
+  const triggerMs = expiresMs - reminderHours * 60 * 60 * 1000;
   const secondsUntilTrigger = Math.max(10, Math.round((triggerMs - nowMs) / 1000));
 
   if (Platform.OS === 'web') return;
@@ -317,7 +318,7 @@ export async function scheduleOddamExpiryReminder(
   try {
     await ensureNotificationSetup();
     const map = await StorageCache.getScheduledExpiryNotifMap();
-    const signature = `2h:${item.expiresAt}`;
+    const signature = `${reminderHours}:${extensionHours}:${item.expiresAt}`;
     if (map[`sig_${item.id}`] === signature) {
       return;
     }
@@ -329,10 +330,10 @@ export async function scheduleOddamExpiryReminder(
     const notifId = await scheduleNotificationAsync({
       content: {
         title: `⏳ Ogłoszenie „${item.title}” wkrótce wygaśnie`,
-        body: 'Nadal aktualne? Kliknij „Przedłuż o 2 godziny”, aby utrzymać je na mapie.',
+        body: `Nadal aktualne? Możesz przedłużyć ogłoszenie o ${extensionHours} godz.`,
         sound: true,
         categoryIdentifier: ODDAM_EXPIRY_CATEGORY_ID,
-        data: { kind: 'oddam_expiring', itemId: item.id, expiresAt: item.expiresAt },
+        data: { kind: 'oddam_expiring', extensionHours, itemId: item.id, expiresAt: item.expiresAt },
         ...(Platform.OS === 'android' ? { channelId: CHANNEL_EXPIRY } : {}),
       },
       trigger: {

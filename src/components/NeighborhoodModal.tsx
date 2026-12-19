@@ -34,6 +34,8 @@ import {
 } from '../services/notifications';
 
 interface NeighborhoodModalProps {
+  reminderHours: number;
+  extensionHours: number;
   visible: boolean;
   onClose: () => void;
   settings: NeighborhoodSettings;
@@ -58,6 +60,8 @@ const RADAR_ALERT_RADIUS_OPTIONS = [
 ];
 
 export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
+  reminderHours,
+  extensionHours,
   visible,
   onClose,
   settings,
@@ -379,7 +383,7 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
                 <View style={{ flex: 1, marginRight: 12 }}>
                   <Text style={styles.toggleTitle}>Przypomnienia o wygasających „Oddam”</Text>
                   <Text style={styles.toggleSub}>
-                    Alert 24h przed końcem ważności z opcją przedłużenia o 2 godziny jednym kliknięciem
+                    Alert {reminderHours} godz. przed końcem ważności z opcją przedłużenia o {extensionHours} godz.
                   </Text>
                 </View>
                 <Switch
