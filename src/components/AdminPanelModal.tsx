@@ -1,3 +1,4 @@
+import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -839,7 +840,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           <Text style={styles.switchTitle}>Automatyczne wygasanie (TTL)</Text>
                           <Text style={styles.switchSub}>
                             {adminSettings.autoExpireEnabled
-                              ? `Wystawki: ${adminSettings.autoExpireHours ?? 6}h • Oddam: ${adminSettings.autoExpireOddamDays ?? 14} dni`
+                              ? `Wystawki: ${adminSettings.autoExpireHours ?? WYSTAWKA_HOURS}h • Oddam: ${adminSettings.autoExpireOddamDays ?? ODDAM_DAYS} dni`
                               : 'Wyłączone – ogłoszenia nie wygasają automatycznie'}
                           </Text>
                         </View>
@@ -859,10 +860,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               <View style={styles.sliderBadge}>
                                 <MaterialCommunityIcons name="clock-outline" size={14} color="#059669" />
                                 <Text style={styles.sliderBadgeText}>
-                                  {adminSettings.autoExpireHours ?? 6}{' '}
-                                  {(adminSettings.autoExpireHours ?? 6) === 1
+                                  {adminSettings.autoExpireHours ?? WYSTAWKA_HOURS}{' '}
+                                  {(adminSettings.autoExpireHours ?? WYSTAWKA_HOURS) === 1
                                     ? 'godzina'
-                                    : (adminSettings.autoExpireHours ?? 6) < 5
+                                    : (adminSettings.autoExpireHours ?? WYSTAWKA_HOURS) < 5
                                     ? 'godziny'
                                     : 'godzin'}
                                 </Text>
@@ -874,7 +875,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               minimumValue={1}
                               maximumValue={72}
                               step={1}
-                              value={adminSettings.autoExpireHours ?? 6}
+                              value={adminSettings.autoExpireHours ?? WYSTAWKA_HOURS}
                               onValueChange={(val) => {
                                 onUpdateAdminSettings({
                                   ...adminSettings,
@@ -912,8 +913,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               <View style={[styles.sliderBadge, { backgroundColor: '#FEF3C7' }]}>
                                 <MaterialCommunityIcons name="calendar-clock" size={14} color="#D97706" />
                                 <Text style={[styles.sliderBadgeText, { color: '#B45309' }]}>
-                                  {adminSettings.autoExpireOddamDays ?? 14}{' '}
-                                  {(adminSettings.autoExpireOddamDays ?? 14) === 1 ? 'dzień' : 'dni'}
+                                  {adminSettings.autoExpireOddamDays ?? ODDAM_DAYS}{' '}
+                                  {(adminSettings.autoExpireOddamDays ?? ODDAM_DAYS) === 1 ? 'dzień' : 'dni'}
                                 </Text>
                               </View>
                             </View>
@@ -923,7 +924,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               minimumValue={1}
                               maximumValue={60}
                               step={1}
-                              value={adminSettings.autoExpireOddamDays ?? 14}
+                              value={adminSettings.autoExpireOddamDays ?? ODDAM_DAYS}
                               onValueChange={(val) => {
                                 onUpdateAdminSettings({
                                   ...adminSettings,

@@ -1,3 +1,4 @@
+import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
@@ -82,8 +83,8 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
   onUpdateBoardPost,
   onDeleteBoardPost,
   onToggleBlockAuthor,
-  autoExpireHours = 6,
-  autoExpireOddamDays = 14,
+  autoExpireHours = WYSTAWKA_HOURS,
+  autoExpireOddamDays = ODDAM_DAYS,
   currentActorName = 'Moderator',
 }) => {
   const [subTab, setSubTab] = useState<ModerationSubTab>('reports');
@@ -1421,7 +1422,6 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                     </TouchableOpacity>
                   )}
 
-                  {/* Poprawiona etykieta czasu trwania: +6h dla wystawki, +14d dla oddam (ADM-03) */}
                   <TouchableOpacity
                     style={[styles.modActionBtn, styles.modActionRestore]}
                     onPress={() => onRestoreItem(item.id)}

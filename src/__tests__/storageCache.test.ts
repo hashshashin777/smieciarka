@@ -83,10 +83,22 @@ describe('StorageCache and neighborhood helpers', () => {
     expect(await StorageCache.getPendingSyncQueue()).toEqual([]);
   });
 
+  it('upgrades the old default pair without resetting other preferences or new explicit choices', async () => {
+    const key = 'smieciarka_admin_settings_v1';
+    const old = { autoExpireHours: 6, autoExpireOddamDays: 14, adsEnabled: false };
+    mockStore.set(key, JSON.stringify(old));
+    const settings = await StorageCache.getAdminSettings();
+    expect(settings).toMatchObject({ autoExpireHours: 12, autoExpireOddamDays: 30, adsEnabled: false });
+    mockStore.set(key, JSON.stringify({ ...old, autoExpireHours: 8 }));
+    expect(await StorageCache.getAdminSettings()).toMatchObject({ autoExpireHours: 8, autoExpireOddamDays: 14 });
+    await StorageCache.saveAdminSettings({ ...settings, ...old });
+    expect(await StorageCache.getAdminSettings()).toMatchObject(old);
+  });
+
   it('handles AdminSettings with autoExpireOddamDays correctly', async () => {
     const defaultSettings = await StorageCache.getAdminSettings();
-    expect(defaultSettings.autoExpireHours).toBe(6);
-    expect(defaultSettings.autoExpireOddamDays).toBe(14);
+    expect(defaultSettings.autoExpireHours).toBe(12);
+    expect(defaultSettings.autoExpireOddamDays).toBe(30);
     expect(defaultSettings.autoExpireEnabled).toBe(true);
 
     await StorageCache.saveAdminSettings({
@@ -100,7 +112,7 @@ describe('StorageCache and neighborhood helpers', () => {
     // Test out of range fallback (min 1, max 60)
     mockStore.set('smieciarka_admin_settings_v1', JSON.stringify({ autoExpireOddamDays: 999 }));
     const clamped = await StorageCache.getAdminSettings();
-    expect(clamped.autoExpireOddamDays).toBe(14);
+    expect(clamped.autoExpireOddamDays).toBe(30);
   });
 
   it('records and retrieves admin audit log entries (ADM-04)', async () => {

@@ -509,11 +509,11 @@ export async function voteTakenInCloud(
   });
 }
 
-export async function restoreItemInCloud(itemId: string): Promise<AppResult<void>> {
+export async function restoreItemInCloud(itemId: string, expiresAt: string): Promise<AppResult<void>> {
   if (!supabase) return fail('NOT_CONFIGURED', 'Brak konfiguracji Supabase.');
   const { error } = await supabase
     .from('items')
-    .update({ status: 'active', taken_votes: 0 })
+    .update({ status: 'active', taken_votes: 0, expires_at: expiresAt })
     .eq('id', itemId);
   if (error) return fail('NETWORK', STRINGS_PL.errors.network, error);
   return ok(undefined);

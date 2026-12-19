@@ -1,3 +1,4 @@
+import { listingExpiryMs } from '../utils/listingExpiry';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useEffect, useState } from 'react';
 import {
@@ -105,7 +106,9 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   const categoryMeta = CATEGORIES.find((c) => c.id === item.category) || CATEGORIES[CATEGORIES.length - 1];
   const isWystawka = item.type === 'wystawka';
   const publicPickupAddress = item.location.publishExactPickupAddress ? item.location.address : undefined;
-  const countdown = formatRemainingCountdown(item.expiresAt, item.createdAt, item.durationDays, nowMs);
+  const expiry = listingExpiryMs(item);
+  const deadline = Number.isFinite(expiry) ? new Date(expiry) : null;
+  const countdown = formatRemainingCountdown(deadline?.toISOString(), undefined, undefined, nowMs);
   const distance = userCoords
     ? calculateDistance(userCoords.latitude, userCoords.longitude, item.location.latitude, item.location.longitude)
     : null;
@@ -451,7 +454,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 <View style={styles.pickupItemRow}>
                   <Text style={styles.pickupItemLabel}>Ważność:</Text>
                   <Text style={styles.pickupItemValue}>
-                    14 dni (do {new Date(item.expiresAt || nowMs + 14 * 86400000).toLocaleDateString('pl-PL')})
+                    {deadline ? deadline.toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : 'Brak terminu'}
                   </Text>
                 </View>
               </View>
@@ -473,19 +476,11 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 <View style={styles.statusBoxHeader}>
                   <MaterialCommunityIcons name="clock-outline" size={20} color={THEME.wystawka} />
                   <Text style={styles.statusBoxTitle}>
-                    {(() => {
-                      const expiry = item.expiresAt
-                        ? new Date(item.expiresAt).getTime()
-                        : new Date(item.createdAt).getTime() + 6 * 60 * 60 * 1000;
-                      const diffMins = Math.max(0, Math.floor((expiry - nowMs) / (60 * 1000)));
-                      const h = Math.floor(diffMins / 60);
-                      const m = diffMins % 60;
-                      return `Ważność wystawki: ok. ${h}h ${m}min`;
-                    })()}
+                    Ważność wystawki: {countdown.formatted}
                   </Text>
                 </View>
                 <Text style={styles.statusBoxDesc}>
-                  Wystawki uliczne są aktywne przez 6 godzin. Potwierdź obecność, aby przedłużyć widoczność o kolejne 2 godziny!
+                  Potwierdź obecność, aby przedłużyć widoczność wystawki o 2 godziny.
                 </Text>
                 <View style={styles.voteRow}>
                   <TouchableOpacity

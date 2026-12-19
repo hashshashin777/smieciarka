@@ -1,3 +1,4 @@
+import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import {
@@ -61,8 +62,8 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   accountsEnabled: ACCOUNTS_ENABLED,
   adsEnabled: true,
   autoExpireEnabled: true,
-  autoExpireHours: 6,
-  autoExpireOddamDays: 14,
+  autoExpireHours: WYSTAWKA_HOURS,
+  autoExpireOddamDays: ODDAM_DAYS,
   bannerEnabled: true,
   bannerText: DEFAULT_BETA_BANNER_TEXT,
   usersCount: 1,
@@ -534,6 +535,11 @@ export const StorageCache = {
       const raw = await AsyncStorage.getItem(KEYS.ADMIN_SETTINGS);
       if (raw) {
         const parsed = JSON.parse(raw);
+        // Older versions persisted the entire settings object, including both defaults.
+        if (parsed.expiryDefaultsVersion == null && parsed.autoExpireHours === 6 && parsed.autoExpireOddamDays === 14) {
+          parsed.autoExpireHours = WYSTAWKA_HOURS;
+          parsed.autoExpireOddamDays = ODDAM_DAYS;
+        }
         const cleanedBanners: CustomBannerImages = {};
         if (parsed.customBanners && typeof parsed.customBanners === 'object') {
           const slots: BannerSlotId[] = ['home', 'web', 'map', 'list', 'board', 'saved'];
@@ -615,7 +621,7 @@ export const StorageCache = {
 
   async saveAdminSettings(settings: AdminSettings): Promise<void> {
     try {
-      await AsyncStorage.setItem(KEYS.ADMIN_SETTINGS, JSON.stringify(settings));
+      await AsyncStorage.setItem(KEYS.ADMIN_SETTINGS, JSON.stringify({ ...settings, expiryDefaultsVersion: 2 }));
     } catch {
       // Ignore write error
     }

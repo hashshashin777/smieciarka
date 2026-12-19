@@ -1,3 +1,4 @@
+import { WYSTAWKA_HOURS, ODDAM_DAYS, listingDeadline, isListingActive } from './src/utils/listingExpiry';
 import { DarkMode, themed } from './src/hooks/useThemeStyles';
 import { router, Slot } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -351,7 +352,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Okresowy znacznik czasu do czystego sprawdzania wygaśnięcia wystawek (6h TTL)
+  // Okresowy znacznik czasu do czystego sprawdzania wygaśnięcia wystawek
   const [nowTimestamp, setNowTimestamp] = useState<number>(() => Date.now());
   useEffect(() => {
     const interval = setInterval(() => {
@@ -1042,34 +1043,9 @@ export default function App() {
     else setIsLoginModalVisible(true);
   };
 
-  // Sprawdzanie czy ogłoszenie wygasło (TTL ustalane przez admina, domyślnie wystawka: 6 godzin, oddam: 14 dni)
-  const autoExpireHours = adminSettings.autoExpireHours ?? 6;
-  const autoExpireOddamDays = adminSettings.autoExpireOddamDays ?? 14;
-  const isItemActive = (item: PostItem): boolean => {
-    if (item.status !== 'active') return false;
-    if (adminSettings.autoExpireEnabled) {
-      if (item.type === 'wystawka') {
-        const ttlMs = autoExpireHours * 60 * 60 * 1000;
-        const expiry = item.expiresAt
-          ? new Date(item.expiresAt).getTime()
-          : new Date(item.createdAt).getTime() + ttlMs;
-        if (nowTimestamp > expiry) {
-          return false;
-        }
-      } else if (item.type === 'oddam') {
-        const ttlMs = autoExpireOddamDays * 24 * 60 * 60 * 1000;
-        const createdExpiry = new Date(item.createdAt).getTime() + ttlMs;
-        const expiry =
-          item.expiresAt && new Date(item.expiresAt).getTime() > createdExpiry
-            ? new Date(item.expiresAt).getTime()
-            : createdExpiry;
-        if (nowTimestamp > expiry) {
-          return false;
-        }
-      }
-    }
-    return true;
-  };
+  const autoExpireHours = adminSettings.autoExpireHours ?? WYSTAWKA_HOURS;
+  const autoExpireOddamDays = adminSettings.autoExpireOddamDays ?? ODDAM_DAYS;
+  const isItemActive = (item: PostItem) => isListingActive(item, nowTimestamp, adminSettings);
 
   const isAuthorBlocked = (authorName?: string): boolean => {
     if (!authorName) return false;
@@ -1485,28 +1461,31 @@ export default function App() {
     StorageCache.saveAdminSettings(next);
   };
 
-  const handleAdminRestoreItem = (itemId: string) => {
-    const hours = adminSettings.autoExpireHours ?? 6;
-    const days = adminSettings.autoExpireOddamDays ?? 14;
-    let detailExpiry = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+  const restoreListings = (ids: Set<string>) => {
+    const start = Date.now();
+    const deadlines = new Map<string, string>();
+    for (const item of items) {
+      if (!ids.has(item.id)) continue;
+      const end = listingDeadline(item.type, start, autoExpireHours, autoExpireOddamDays);
+      deadlines.set(item.id, new Date(end).toISOString());
+    }
+    const restore = (item: PostItem): PostItem => {
+      const expiresAt = deadlines.get(item.id);
+      return expiresAt ? { ...item, status: 'active', takenVotes: 0, expiresAt } : item;
+    };
     setItems((prev) => {
-      const updated = prev.map((it) => {
-        if (it.id !== itemId) return it;
-        const ttlMs = it.type === 'oddam' ? days * 24 * 60 * 60 * 1000 : hours * 60 * 60 * 1000;
-        const newExpiry = new Date(Date.now() + ttlMs).toISOString();
-        detailExpiry = newExpiry;
-        return { ...it, status: 'active' as const, takenVotes: 0, expiresAt: newExpiry };
-      });
+      const updated = prev.map(restore);
       StorageCache.saveCachedItems(updated);
       return updated;
     });
-    if (detailItem?.id === itemId) {
-      setDetailItem((prev) =>
-        prev ? { ...prev, status: 'active', takenVotes: 0, expiresAt: detailExpiry } : null
-      );
-    }
-    restoreItemInCloud(itemId);
+    setDetailItem((prev) => prev && restore(prev));
+    setSelectedMapItem((prev) => prev && restore(prev));
+    deadlines.forEach((expiresAt, id) => {
+      void restoreItemInCloud(id, expiresAt);
+    });
   };
+
+  const handleAdminRestoreItem = (itemId: string) => restoreListings(new Set([itemId]));
 
   const handleAdminArchiveItem = (itemId: string) => {
     setItems((prev) => {
@@ -1610,19 +1589,13 @@ export default function App() {
     action: 'restore' | 'archive' | 'delete'
   ) => {
     const idSet = new Set(itemIds);
-    const hours = adminSettings.autoExpireHours ?? 6;
-    const days = adminSettings.autoExpireOddamDays ?? 14;
+    if (action === 'restore') return restoreListings(idSet);
     setItems((prev) => {
       const next =
         action === 'delete'
           ? prev.filter((it) => !idSet.has(it.id))
           : prev.map((it) => {
               if (!idSet.has(it.id)) return it;
-              if (action === 'restore') {
-                const ttlMs = it.type === 'oddam' ? days * 24 * 60 * 60 * 1000 : hours * 60 * 60 * 1000;
-                const newExpiry = new Date(Date.now() + ttlMs).toISOString();
-                return { ...it, status: 'active' as const, takenVotes: 0, expiresAt: newExpiry };
-              }
               return { ...it, status: 'taken' as const };
             });
       StorageCache.saveCachedItems(next);
@@ -1637,24 +1610,13 @@ export default function App() {
       });
     }
 
-    if (detailItem && idSet.has(detailItem.id)) {
-      if (action === 'restore') {
-        const ttlMs = detailItem.type === 'oddam' ? days * 24 * 60 * 60 * 1000 : hours * 60 * 60 * 1000;
-        const detailExpiry = new Date(Date.now() + ttlMs).toISOString();
-        setDetailItem((prev) =>
-          prev ? { ...prev, status: 'active', takenVotes: 0, expiresAt: detailExpiry } : null
-        );
-      } else {
-        setDetailItem(null);
-      }
-    }
-    if (selectedMapItem && idSet.has(selectedMapItem.id) && action !== 'restore') {
+    if (detailItem && idSet.has(detailItem.id)) setDetailItem(null);
+    if (selectedMapItem && idSet.has(selectedMapItem.id)) {
       setSelectedMapItem(null);
     }
 
     for (const id of itemIds) {
-      if (action === 'restore') restoreItemInCloud(id);
-      else if (action === 'archive') archiveItemInCloud(id);
+      if (action === 'archive') archiveItemInCloud(id);
       else deleteItemFromCloud(id);
     }
   };
@@ -2585,6 +2547,7 @@ export default function App() {
 
         {/* Modals */}
         <AddItemModal
+          key={`${autoExpireHours}-${autoExpireOddamDays}`}
           visible={isAddModalVisible}
           onClose={() => setIsAddModalVisible(false)}
           onAddItem={handleAddItem}
