@@ -1,3 +1,5 @@
+import { durationOptions } from '../utils/timeSettings';
+import { WYSTAWKA_HOURS, ODDAM_DAYS, listingDeadline } from '../utils/listingExpiry';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import { geocodePickupAddress } from '../services/pickupGeocoding';
 import { publicListingLocation } from '../utils/publicListingLocation';
@@ -39,8 +41,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   onClose,
   onAddItem,
   userCoords,
-  autoExpireHours,
-  autoExpireOddamDays,
+  autoExpireHours = WYSTAWKA_HOURS,
+  autoExpireOddamDays = ODDAM_DAYS,
 }) => {
   const styles=useThemeStyles(baseStyles);
   const [type, setType] = useState<ItemType>('wystawka');
@@ -73,8 +75,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const [piiAcknowledged, setPiiAcknowledged] = useState(false);
 
   // Ręczne ustawianie czasu trwania ogłoszenia
-  const [customDurationDays, setCustomDurationDays] = useState<number>(autoExpireOddamDays ?? 14);
-  const [customDurationHours, setCustomDurationHours] = useState<number>(autoExpireHours ?? 6);
+  const [customDurationDays, setCustomDurationDays] = useState<number>(autoExpireOddamDays);
+  const [customDurationHours, setCustomDurationHours] = useState<number>(autoExpireHours);
 
   const resetForm = () => {
     setType('wystawka');
@@ -96,8 +98,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     setPreferredHours('');
     setSpottedAt('Przed chwilą');
     setPiiAcknowledged(false);
-    setCustomDurationDays(autoExpireOddamDays ?? 14);
-    setCustomDurationHours(autoExpireHours ?? 6);
+    setCustomDurationDays(autoExpireOddamDays);
+    setCustomDurationHours(autoExpireHours);
   };
 
   const handleTakePhoto = async () => {
@@ -286,6 +288,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       return;
     }
 
+    const created = Date.now();
     const newItem: PostItem = {
       id: `post-${Date.now()}`,
       type,
@@ -300,11 +303,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         publishExactPickupAddress: usesExactPickup || undefined,
         isExact: !isGiveaway || usesExactPickup,
       }),
-      createdAt: new Date().toISOString(),
-      expiresAt:
-        type === 'wystawka'
-          ? new Date(Date.now() + (customDurationHours || 6) * 60 * 60 * 1000).toISOString()
-          : new Date(Date.now() + (customDurationDays || 14) * 24 * 60 * 60 * 1000).toISOString(),
+      createdAt: new Date(created).toISOString(),
+      expiresAt: new Date(listingDeadline(type, created, customDurationHours, customDurationDays)).toISOString(),
       durationDays: type === 'oddam' ? customDurationDays : undefined,
       durationHours: type === 'wystawka' ? customDurationHours : undefined,
       status: 'active',
@@ -692,13 +692,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
               </Text>
               <View style={styles.durationChipsRow}>
                 {type === 'oddam'
-                  ? [
-                      { label: '1 dzień', value: 1 },
-                      { label: '3 dni', value: 3 },
-                      { label: '7 dni', value: 7 },
-                      { label: '14 dni (zalecane)', value: 14 },
-                      { label: '30 dni', value: 30 },
-                    ].map((opt) => (
+                  ? durationOptions([1, 3, 7, 14, 30], autoExpireOddamDays, true).map((opt) => (
                       <TouchableOpacity
                         key={opt.value}
                         style={[
@@ -718,13 +712,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                         </Text>
                       </TouchableOpacity>
                     ))
-                  : [
-                      { label: '2 godz.', value: 2 },
-                      { label: '4 godz.', value: 4 },
-                      { label: '6 godz. (zalecane)', value: 6 },
-                      { label: '12 godz.', value: 12 },
-                      { label: '24 godz.', value: 24 },
-                    ].map((opt) => (
+                  : durationOptions([2, 4, 6, 12, 24], autoExpireHours, false).map((opt) => (
                       <TouchableOpacity
                         key={opt.value}
                         style={[

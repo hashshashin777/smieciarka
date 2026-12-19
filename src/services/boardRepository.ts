@@ -14,6 +14,7 @@ export interface CloudBoardRow {
   contact_info?: string | null;
   likes_count?: number | null;
   created_at: string;
+  expires_at?: string | null;
 }
 
 export function mapCloudRowToBoardPost(row: CloudBoardRow): BoardPost {
@@ -28,7 +29,13 @@ export function mapCloudRowToBoardPost(row: CloudBoardRow): BoardPost {
     contactInfo: row.contact_info || undefined,
     likesCount: row.likes_count ?? 0,
     createdAt: row.created_at,
+    expiresAt: row.expires_at ?? undefined,
   };
+}
+
+export function mergeBoardDeadline(remote: BoardPost, cached?: BoardPost): BoardPost {
+  if (remote.expiresAt || !cached?.expiresAt || remote.id !== cached.id) return remote;
+  return { ...remote, expiresAt: cached.expiresAt, durationDays: cached.durationDays };
 }
 
 export const BoardRepository = {

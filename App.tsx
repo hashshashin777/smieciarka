@@ -1,3 +1,9 @@
+import { AdminTimeControls } from './src/components/AdminTimeControls';
+import { Modal as ConfigModal } from 'react-native';
+import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalSettings';
+import { guestLimitReached, mapListings, radarAllowed } from './src/utils/globalSettings';
+import { archiveListing as archiveItemInCloud, mergeListingPage, renewListing, renewalFor, type Renewal } from './src/services/listingLifecycle';
+import { WYSTAWKA_HOURS, ODDAM_DAYS, isListingActive } from './src/utils/listingExpiry';
 import { DarkMode, themed } from './src/hooks/useThemeStyles';
 import { router, Slot } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -41,7 +47,6 @@ import {
   BoardPost,
   UserProfile,
   AuthProvider,
-  SyncAction,
 } from './src/types';
 import { INITIAL_ITEMS } from './src/mock/items';
 import { INITIAL_BOARD_POSTS } from './src/mock/boardPosts';
@@ -68,7 +73,7 @@ import { BannerSlotId } from './src/constants/banners';
 import { calculateDistance } from './src/utils/helpers';
 import { AuthService } from './src/services/authService';
 import { ChatRepository } from './src/services/chatRepository';
-import { BoardRepository, CloudBoardRow, mapCloudRowToBoardPost } from './src/services/boardRepository';
+import { BoardRepository, CloudBoardRow, mergeBoardDeadline, mapCloudRowToBoardPost } from './src/services/boardRepository';
 import { useAndroidBackHandler } from './src/hooks/useAndroidBackHandler';
 import { useDeepLinks } from './src/hooks/useDeepLinks';
 import { STRINGS_PL } from './src/i18n/pl';
@@ -86,7 +91,7 @@ import {
   isDistanceInNeighborhood,
 } from './src/services/storageCache';
 import {
-  ACTION_EXTEND_14_DAYS,
+  ACTION_EXTEND_LISTING,
   cancelOddamExpiryReminder,
   formatRadarSummary,
   matchesRadarCriteria,
@@ -103,9 +108,6 @@ import {
   insertItemToCloud,
   voteStillThereInCloud,
   voteTakenInCloud,
-  restoreItemInCloud,
-  extendOddamItemInCloud,
-  archiveItemInCloud,
   deleteItemFromCloud,
   reportItemInCloud,
   resetItemFlagsInCloud,
@@ -252,7 +254,7 @@ export default function App() {
   const [isNeighborhoodModalVisible, setIsNeighborhoodModalVisible] = useState(false);
 
   // Autoryzacja i konta (Apple, Google, Facebook) + Tryb Gość + Panel Admina
-  const [adminSettings, setAdminSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
+  const [localSettings, setAdminSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
   const [registeredCount, setRegisteredCount] = useState<number | null>(null);
 
   const [notificationsVisible, setNotificationsVisible] = useState(false);
@@ -312,7 +314,17 @@ export default function App() {
   };
   const hidden=React.useMemo(()=>new Set(blocks.map(b=>b.target)),[blocks]);
   const items=React.useMemo(()=>allItems.filter(i=>!i.userId||!hidden.has(i.userId)),[allItems,hidden]);
-  const boardPosts=React.useMemo(()=>allPosts.filter(i=>!i.userId||!hidden.has(i.userId)),[allPosts,hidden]);
+  const [nowTimestamp, setNowTimestamp] = useState<number>(() => Date.now());
+  const boardPosts = React.useMemo(() => allPosts.filter(post =>
+    (!post.userId || !hidden.has(post.userId)) &&
+    (!post.expiresAt || Date.parse(post.expiresAt) > nowTimestamp)
+  ), [allPosts, hidden, nowTimestamp]);
+  const [configVisible, showConfig] = useState(false);
+  const config = useGlobalSettings(currentUser?.id);
+  const adminSettings = React.useMemo(() => ({ ...localSettings, ...config.settings }), [localSettings, config.settings]);
+  const settingsRef = useRef(config.settings);
+  settingsRef.current = config.settings;
+  const lastRadar = useRef(0);
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
   const isChatModalVisibleRef = useRef(isChatModalVisible);
@@ -351,8 +363,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Okresowy znacznik czasu do czystego sprawdzania wygaśnięcia wystawek (6h TTL)
-  const [nowTimestamp, setNowTimestamp] = useState<number>(() => Date.now());
+  // Okresowy znacznik czasu do czystego sprawdzania wygaśnięcia wystawek
   useEffect(() => {
     const interval = setInterval(() => {
       setNowTimestamp(Date.now());
@@ -371,43 +382,43 @@ export default function App() {
     itemsRef.current = items;
   }, [items]);
 
+  const flushing = useRef<Promise<void> | null>(null);
   const flushPendingSyncQueue = useCallback(async () => {
     if (!isSupabaseConfigured) return;
+    if (flushing.current) return flushing.current;
+    const run = async () => {
+      const queue = await StorageCache.getPendingSyncQueue();
+      const batch = queue.filter(action => !action.failed).slice(0, 20);
+      if (!batch.length) return;
+      const voterKey = await StorageCache.getVoterKey();
+      for (const action of batch) {
+        const res = action.kind === 'insert_item' ? await insertItemToCloud(action.payload)
+          : action.kind === 'insert_board_post' ? await BoardRepository.insert(action.payload)
+          : action.kind === 'vote_still_there' ? await voteStillThereInCloud(action.itemId, voterKey)
+          : action.kind === 'vote_taken' ? await voteTakenInCloud(action.itemId, voterKey)
+          : await BoardRepository.toggleLike(action.postId, voterKey);
+        if (!res.ok && res.error.code === 'NETWORK') break;
+        await StorageCache.finishSyncAction(action.id, res.ok);
+        if (!res.ok) Alert.alert('Nie udało się zsynchronizować', 'Odrzucony wpis pozostaje na urządzeniu. Sprawdź dane i uprawnienia.');
+      }
+    };
+    flushing.current = run().finally(() => { flushing.current = null; });
+    return flushing.current;
+  }, []);
+
+  const refreshVersion = useRef(0);
+  const applyListingPage = useCallback(async (page: PostItem[], version: number) => {
     const queue = await StorageCache.getPendingSyncQueue();
-    if (queue.length === 0) return;
-
-    const voterKey = await StorageCache.getVoterKey();
-    const remaining: SyncAction[] = [];
-
-    for (const action of queue) {
-      let shouldRetryLater = false;
-      try {
-        if (action.kind === 'insert_item') {
-          const res = await insertItemToCloud(action.payload);
-          shouldRetryLater = !res.ok && res.error.code === 'NETWORK';
-        } else if (action.kind === 'vote_still_there') {
-          const res = await voteStillThereInCloud(action.itemId, voterKey);
-          shouldRetryLater = !res.ok && res.error.code === 'NETWORK';
-        } else if (action.kind === 'vote_taken') {
-          const res = await voteTakenInCloud(action.itemId, voterKey);
-          shouldRetryLater = !res.ok && res.error.code === 'NETWORK';
-        } else if (action.kind === 'insert_board_post') {
-          const res = await BoardRepository.insert(action.payload);
-          shouldRetryLater = !res.ok && res.error.code === 'NETWORK';
-        } else if (action.kind === 'toggle_board_like') {
-          const res = await BoardRepository.toggleLike(action.postId, voterKey);
-          shouldRetryLater = !res.ok && res.error.code === 'NETWORK';
-        }
-      } catch {
-        shouldRetryLater = true;
-      }
-
-      if (shouldRetryLater) {
-        remaining.push(action);
-      }
-    }
-
-    await StorageCache.replacePendingSyncQueue(remaining);
+    if (version !== refreshVersion.current) return;
+    const pending = queue.flatMap(action => action.kind === 'insert_item' ? [action.payload] : []);
+    const next = mergeListingPage(page, pending);
+    // An absent ID on a full page may be outside the 100-row window.
+    const current = (prev: PostItem | null) =>
+      prev && (next.find(item => item.id === prev.id) ?? (page.length >= 100 ? prev : null));
+    setDetailItem(current);
+    setSelectedMapItem(current);
+    setItems(next);
+    await StorageCache.saveCachedItems(next);
   }, []);
 
   const syncFromCloud = useCallback(async () => {
@@ -416,8 +427,14 @@ export default function App() {
       return;
     }
 
-    await flushPendingSyncQueue();
+    try {
+      await flushPendingSyncQueue();
+    } catch {
+      setCloudLoadError('Nie udało się odczytać lub zapisać kolejki synchronizacji.');
+      return;
+    }
 
+    const version = ++refreshVersion.current;
     const [itemsRes, boardRes] = await Promise.all([
       fetchItemsFromCloud(),
       BoardRepository.fetchAll(),
@@ -425,19 +442,38 @@ export default function App() {
 
     if (itemsRes.ok) {
       setCloudLoadError(null);
-      if (itemsRes.data.length > 0) {
-        setItems(itemsRes.data);
-        StorageCache.saveCachedItems(itemsRes.data);
-      }
+      await applyListingPage(itemsRes.data, version);
     } else if (itemsRes.error.code === 'NETWORK') {
       setCloudLoadError(itemsRes.error.message);
     }
 
     if (boardRes.ok && boardRes.data.length > 0) {
-      setBoardPosts(boardRes.data);
-      StorageCache.saveCachedBoardPosts(boardRes.data);
+      setBoardPosts(prev => {
+        const cached = new Map(prev.map(post => [post.id, post]));
+        const next = boardRes.data.map(post => mergeBoardDeadline(post, cached.get(post.id)));
+        StorageCache.saveCachedBoardPosts(next);
+        return next;
+      });
     }
-  }, [flushPendingSyncQueue]);
+  }, [applyListingPage, flushPendingSyncQueue]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    const retry = async () => {
+      if (flushing.current || AppState.currentState === 'background') return;
+      try {
+        const queue = await StorageCache.getPendingSyncQueue();
+        if (queue.some(action => !action.failed)) await syncFromCloud();
+      } catch {
+        setCloudLoadError('Synchronizacja oczekuje na ponowienie.');
+      }
+    };
+    const timer = setInterval(retry, 60_000);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void retry();
+    });
+    return () => { clearInterval(timer); subscription.remove(); };
+  }, [syncFromCloud]);
 
   const handleRefreshCloud = useCallback(async () => {
     setIsCloudRefreshing(true);
@@ -460,56 +496,65 @@ export default function App() {
 
   useDeepLinks(handleOpenItemById);
 
-  const handleExtendOddam14Days = useCallback(async (itemId: string) => {
+  const pendingChanges = useRef(new Set<string>());
+
+  const applyServerItem = useCallback((item: PostItem) => {
+    refreshVersion.current += 1;
+    const replace = (old: PostItem) => old.id === item.id ? item : old;
+    setItems((prev) => {
+      const next = prev.map(replace);
+      StorageCache.saveCachedItems(next);
+      return next;
+    });
+    setDetailItem((prev) => prev && replace(prev));
+    setSelectedMapItem((prev) => prev && replace(prev));
+  }, []);
+
+  const changeDeadline = useCallback(async (item: PostItem, action: Renewal) => {
+    if (pendingChanges.current.has(item.id)) return false;
+    pendingChanges.current.add(item.id);
+    try {
+      const result = await renewListing(item, action, adminSettings);
+      if (result.ok) {
+        applyServerItem(result.data);
+        return true;
+      }
+      const fresh = await fetchSingleItemFromCloud(item.id);
+      if (fresh.ok && fresh.data) applyServerItem(fresh.data);
+      return false;
+    } catch {
+      return false;
+    } finally {
+      pendingChanges.current.delete(item.id);
+    }
+  }, [adminSettings, applyServerItem]);
+
+  const handleExtendOddam = useCallback(async (itemId: string, reminderExpiry?: string) => {
+    const item = itemsRef.current.find((it) => it.id === itemId);
+    if (!item || item.type !== 'oddam' || item.status === 'taken' || item.status === 'archived' ||
+        (reminderExpiry && reminderExpiry !== item.expiresAt)) {
+      Alert.alert('Ogłoszenie się zmieniło', 'Otwórz aktualne ogłoszenie i sprawdź jego termin.');
+      return;
+    }
+    const action = renewalFor(item, Date.now(), adminSettings);
+    if (reminderExpiry && action !== 'extend') {
+      Alert.alert('Ogłoszenie wygasło', 'Otwórz szczegóły, aby zdecydować o przywróceniu.');
+      return;
+    }
+    if (pendingChanges.current.has(itemId)) return;
     setExtendingItemId(itemId);
     try {
-      const res = await extendOddamItemInCloud(itemId, 14);
-      if (!res.ok) {
-        Alert.alert('Błąd', 'Nie udało się przedłużyć ogłoszenia. Spróbuj ponownie.');
-        return;
+      if (await changeDeadline(item, action)) {
+        Alert.alert(action === 'extend' ? `Przedłużono o ${adminSettings.extensionHours} godz.` : 'Przywrócono ogłoszenie');
+      } else {
+        Alert.alert('Nie potwierdzono zmiany', 'Sprawdź połączenie i aktualny termin ogłoszenia.');
       }
-      const nextExpiresAt = res.data.expiresAt;
-      let updatedTarget: PostItem | null = null;
-      setItems((prev) => {
-        const next = prev.map((it) => {
-          if (it.id !== itemId) return it;
-          updatedTarget = {
-            ...it,
-            status: 'active',
-            expiresAt: nextExpiresAt,
-            durationDays: 14,
-          };
-          return updatedTarget;
-        });
-        StorageCache.saveCachedItems(next);
-        return next;
-      });
-      setDetailItem((prev) =>
-        prev && prev.id === itemId
-          ? { ...prev, status: 'active', expiresAt: nextExpiresAt, durationDays: 14 }
-          : prev
-      );
-      setSelectedMapItem((prev) =>
-        prev && prev.id === itemId
-          ? { ...prev, status: 'active', expiresAt: nextExpiresAt, durationDays: 14 }
-          : prev
-      );
-      if (updatedTarget) {
-        await scheduleOddamExpiryReminder(
-          updatedTarget,
-          neighborhoodSettingsRef.current.expiryAlertsEnabled !== false
-        );
-      }
-      Alert.alert(
-        'Przedłużono o 14 dni! ⏳',
-        'Twoje ogłoszenie „Oddam” jest ponownie aktywne przez kolejne 14 dni.'
-      );
     } finally {
       setExtendingItemId(null);
     }
-  }, []);
+  }, [adminSettings, changeDeadline]);
 
-  // Rejestracja powiadomień Push + obsługa kliknięcia powiadomienia / akcji "Przedłuż o 14 dni"
+  // Rejestracja powiadomień Push + obsługa kliknięcia powiadomienia
   useEffect(() => {
     StorageCache.getNotifications().then(setNotificationsLog).catch(() => {});
   }, []);
@@ -533,7 +578,7 @@ export default function App() {
 
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as
-        | { kind?: string; itemId?: string; conversationId?: string; recipientId?: string }
+        | { kind?: string; itemId?: string; extensionHours?: number; expiresAt?: string; conversationId?: string; recipientId?: string }
         | undefined;
       if (data?.kind === 'chat_message') {
         if (typeof data.conversationId === 'string' && data.recipientId === currentUserRef.current?.id) {
@@ -544,8 +589,8 @@ export default function App() {
       const itemId = typeof data?.itemId === 'string' ? data.itemId : null;
       if (!itemId) return;
 
-      if (response.actionIdentifier === ACTION_EXTEND_14_DAYS) {
-        void handleExtendOddam14Days(itemId);
+      if (response.actionIdentifier === ACTION_EXTEND_LISTING && data?.extensionHours === adminSettings.extensionHours && typeof data?.expiresAt === 'string') {
+        void handleExtendOddam(itemId, data.expiresAt);
         return;
       }
 
@@ -555,7 +600,7 @@ export default function App() {
     return () => {
       subscription.remove();
     };
-  }, [handleExtendOddam14Days, handleOpenItemById, openChatConversation]);
+  }, [adminSettings.extensionHours, handleExtendOddam, handleOpenItemById, openChatConversation]);
 
   // Supabase Realtime: Radar Skarbów (nowe wystawki)
   useEffect(() => {
@@ -589,6 +634,9 @@ export default function App() {
             userLocationRef.current
           );
           if (match.matches && match.distanceKm !== null) {
+            const now = new Date();
+            if (!radarAllowed(settingsRef.current, now, lastRadar.current)) return;
+            lastRadar.current = now.getTime();
             await notifyNewRadarItem(newItem, match.distanceKm);
             const updatedLog = await StorageCache.getNotifications();
             setNotificationsLog(updatedLog);
@@ -630,7 +678,7 @@ export default function App() {
         if (!isUserOwned) continue;
 
         if (expiryEnabled) {
-          await scheduleOddamExpiryReminder(item, true);
+          await scheduleOddamExpiryReminder(item, true, adminSettings);
         } else {
           await cancelOddamExpiryReminder(item.id);
         }
@@ -641,7 +689,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [items, currentUser, neighborhoodSettings.expiryAlertsEnabled]);
+  }, [items, currentUser, neighborhoodSettings.expiryAlertsEnabled, adminSettings]);
 
   useEffect(() => {
     if (!pendingDeepLinkItemId) return;
@@ -909,6 +957,7 @@ export default function App() {
           'postgres_changes',
           { event: '*', schema: 'public', table: 'items' },
           (payload) => {
+            refreshVersion.current += 1;
             if (payload.eventType === 'INSERT' && payload.new) {
               const inserted = mapCloudRowToPostItem(payload.new as CloudItemRow);
               setItems((prev) => {
@@ -919,12 +968,7 @@ export default function App() {
               });
             } else if (payload.eventType === 'UPDATE' && payload.new) {
               const updatedItem = mapCloudRowToPostItem(payload.new as CloudItemRow);
-              setItems((prev) => {
-                const next = prev.map((it) => (it.id === updatedItem.id ? updatedItem : it));
-                StorageCache.saveCachedItems(next);
-                return next;
-              });
-              setDetailItem((prev) => (prev?.id === updatedItem.id ? updatedItem : prev));
+              applyServerItem(updatedItem);
             } else if (payload.eventType === 'DELETE' && payload.old) {
               const deletedId = (payload.old as { id?: string }).id;
               if (!deletedId) return;
@@ -934,6 +978,7 @@ export default function App() {
                 return next;
               });
               setDetailItem((prev) => (prev?.id === deletedId ? null : prev));
+              setSelectedMapItem((prev) => (prev?.id === deletedId ? null : prev));
             }
           }
         )
@@ -952,7 +997,7 @@ export default function App() {
             } else if (payload.eventType === 'UPDATE' && payload.new) {
               const updatedPost = mapCloudRowToBoardPost(payload.new as CloudBoardRow);
               setBoardPosts((prev) => {
-                const next = prev.map((p) => (p.id === updatedPost.id ? updatedPost : p));
+                const next = prev.map((p) => (p.id === updatedPost.id ? mergeBoardDeadline(updatedPost, p) : p));
                 StorageCache.saveCachedBoardPosts(next);
                 return next;
               });
@@ -980,7 +1025,7 @@ export default function App() {
     return () => {
       isMounted = false;
     };
-  }, [syncFromCloud]);
+  }, [applyServerItem, syncFromCloud]);
 
   // 4. Śledzenie rzeczywistej liczby aktywnych użytkowników online przez Supabase Presence
   useEffect(() => {
@@ -1042,34 +1087,9 @@ export default function App() {
     else setIsLoginModalVisible(true);
   };
 
-  // Sprawdzanie czy ogłoszenie wygasło (TTL ustalane przez admina, domyślnie wystawka: 6 godzin, oddam: 14 dni)
-  const autoExpireHours = adminSettings.autoExpireHours ?? 6;
-  const autoExpireOddamDays = adminSettings.autoExpireOddamDays ?? 14;
-  const isItemActive = (item: PostItem): boolean => {
-    if (item.status !== 'active') return false;
-    if (adminSettings.autoExpireEnabled) {
-      if (item.type === 'wystawka') {
-        const ttlMs = autoExpireHours * 60 * 60 * 1000;
-        const expiry = item.expiresAt
-          ? new Date(item.expiresAt).getTime()
-          : new Date(item.createdAt).getTime() + ttlMs;
-        if (nowTimestamp > expiry) {
-          return false;
-        }
-      } else if (item.type === 'oddam') {
-        const ttlMs = autoExpireOddamDays * 24 * 60 * 60 * 1000;
-        const createdExpiry = new Date(item.createdAt).getTime() + ttlMs;
-        const expiry =
-          item.expiresAt && new Date(item.expiresAt).getTime() > createdExpiry
-            ? new Date(item.expiresAt).getTime()
-            : createdExpiry;
-        if (nowTimestamp > expiry) {
-          return false;
-        }
-      }
-    }
-    return true;
-  };
+  const autoExpireHours = adminSettings.autoExpireHours ?? WYSTAWKA_HOURS;
+  const autoExpireOddamDays = adminSettings.autoExpireOddamDays ?? ODDAM_DAYS;
+  const isItemActive = (item: PostItem) => isListingActive(item, nowTimestamp, adminSettings);
 
   const isAuthorBlocked = (authorName?: string): boolean => {
     if (!authorName) return false;
@@ -1188,6 +1208,14 @@ export default function App() {
   // Handlers
   const handleAddItem = async (newItem: PostItem): Promise<boolean> => {
     newItem = {...newItem,authorName: currentUser ? publicName || 'Sąsiad' : 'Gość'};
+    if (!currentUser) {
+      const owned = await StorageCache.getGuestItemTokens();
+      const mine = allItems.filter(it => !it.userId && (owned[it.id] || it.editToken));
+      if (guestLimitReached(mine, Date.now(), config.settings)) {
+        Alert.alert('Limit ogłoszeń gościa', 'Osiągnięto dzienny limit publikacji lub aktywnych ofert.');
+        return false;
+      }
+    }
     let itemToSave = newItem;
     if (isSupabaseConfigured) {
       const res = await insertItemToCloud(newItem);
@@ -1197,12 +1225,16 @@ export default function App() {
           return false;
         }
         if (res.error.code === 'NETWORK') {
-          await StorageCache.enqueueSyncAction({
+          const queued = await StorageCache.enqueueSyncAction({
             id: `sync-item-${Date.now()}`,
             kind: 'insert_item',
             payload: newItem,
             createdAt: new Date().toISOString(),
           });
+          if (!queued) {
+            Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
+            return false;
+          }
           Alert.alert(
             'Zapisano lokalnie 📶',
             'Brak zasięgu – ogłoszenie pojawiło się na Twoim urządzeniu i wyśle się automatycznie po odzyskaniu sieci.'
@@ -1213,6 +1245,7 @@ export default function App() {
       }
     }
 
+    refreshVersion.current += 1;
     setItems((prev) => {
       const next = [itemToSave, ...prev];
       StorageCache.saveCachedItems(next);
@@ -1226,133 +1259,54 @@ export default function App() {
     return true;
   };
 
-  const handleVoteStillThere = async (itemId: string) => {
-    const now = Date.now();
-    setItems((prev) => {
-      const next = prev.map((it) => {
-        if (it.id === itemId) {
-          const currentExpiry = it.expiresAt ? new Date(it.expiresAt).getTime() : now;
-          const extendedExpiry = new Date(
-            Math.max(currentExpiry, now) + 2 * 60 * 60 * 1000
-          ).toISOString();
-          return {
-            ...it,
-            stillThereVotes: it.stillThereVotes + 1,
-            takenVotes: 0,
-            expiresAt: extendedExpiry,
-          };
-        }
-        return it;
-      });
-      StorageCache.saveCachedItems(next);
-      return next;
-    });
-
-    if (detailItem && detailItem.id === itemId) {
-      setDetailItem((prev) => {
-        if (!prev) return null;
-        const currentExpiry = prev.expiresAt ? new Date(prev.expiresAt).getTime() : now;
-        const extendedExpiry = new Date(
-          Math.max(currentExpiry, now) + 2 * 60 * 60 * 1000
-        ).toISOString();
-        return {
-          ...prev,
-          stillThereVotes: prev.stillThereVotes + 1,
-          takenVotes: 0,
-          expiresAt: extendedExpiry,
-        };
-      });
-    }
-
-    if (isSupabaseConfigured) {
+  const handleVote = async (itemId: string, kind: 'vote_taken' | 'vote_still_there') => {
+    if (pendingChanges.current.has(itemId)) return;
+    pendingChanges.current.add(itemId);
+    try {
       const voterKey = await StorageCache.getVoterKey();
-      const res = await voteStillThereInCloud(itemId, voterKey);
-      if (!res.ok && res.error.code === 'NETWORK') {
-        await StorageCache.enqueueSyncAction({
-          id: `sync-still-${Date.now()}`,
-          kind: 'vote_still_there',
-          itemId,
-          createdAt: new Date().toISOString(),
-        });
+      const vote = kind === 'vote_taken' ? voteTakenInCloud : voteStillThereInCloud;
+      const result = await vote(itemId, voterKey);
+      if (!result.ok) {
+        if (result.error.code === 'NETWORK') {
+          const queued = await StorageCache.enqueueSyncAction({
+            id: `sync-${kind}-${Date.now()}`, kind, itemId, createdAt: new Date().toISOString(),
+          });
+          if (!queued) {
+            Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
+            return;
+          }
+          Alert.alert('Głos oczekuje na synchronizację', 'Status zmieni się po potwierdzeniu przez serwer.');
+        } else {
+          Alert.alert('Nie potwierdzono głosu', result.error.message);
+        }
+        return;
       }
-    }
 
-    Alert.alert(
-      'Super! 👍',
-      'Potwierdziłeś obecność wystawki. Przedłużono jej czas widoczności o 2 godziny!'
-    );
+      const response = await fetchSingleItemFromCloud(itemId);
+      if (!response.ok || !response.data) {
+        Alert.alert('Głos przyjęty', 'Nie udało się odświeżyć statusu. Odśwież listę.');
+        return;
+      }
+      const updated = response.data;
+      applyServerItem(updated);
+      if (updated.status === 'taken') {
+        Alert.alert('Ogłoszenie oznaczone jako zabrane');
+      } else if (kind === 'vote_taken') {
+        Alert.alert('Głos przyjęty', `Potwierdzenia zabrania: ${updated.takenVotes}/${adminSettings.voteThreshold}`);
+      } else {
+        Alert.alert('Głos przyjęty', updated.expiresAt
+          ? `Termin na serwerze: ${new Date(updated.expiresAt).toLocaleString('pl-PL')}`
+          : 'Odświeżono status ogłoszenia.');
+      }
+    } catch {
+      Alert.alert('Sprawdź połączenie', 'Nie udało się potwierdzić aktualnego statusu.');
+    } finally {
+      pendingChanges.current.delete(itemId);
+    }
   };
 
-  const handleVoteTaken = async (itemId: string) => {
-    let result: { newStatus: 'active' | 'taken'; takenVotes: number } = {
-      newStatus: 'active',
-      takenVotes: 1,
-    };
-    setItems((prev) => {
-      const next = prev.map((it) => {
-        if (it.id === itemId) {
-          const newVotes = it.takenVotes + 1;
-          const newStatus: 'active' | 'taken' = newVotes >= 2 ? 'taken' : 'active';
-          result = { newStatus, takenVotes: newVotes };
-          return { ...it, takenVotes: newVotes, status: newStatus };
-        }
-        return it;
-      });
-      StorageCache.saveCachedItems(next);
-      return next;
-    });
-
-    if (detailItem && detailItem.id === itemId) {
-      setDetailItem((prev) =>
-        prev
-          ? {
-              ...prev,
-              takenVotes: prev.takenVotes + 1,
-              status: prev.takenVotes + 1 >= 2 ? 'taken' : prev.status,
-            }
-          : null
-      );
-    }
-
-    if (isSupabaseConfigured) {
-      const voterKey = await StorageCache.getVoterKey();
-      const cloudRes = await voteTakenInCloud(itemId, voterKey);
-      if (cloudRes.ok) {
-        result = cloudRes.data;
-        setItems((prev) => {
-          const synced = prev.map((it) =>
-            it.id === itemId
-              ? { ...it, takenVotes: cloudRes.data.takenVotes, status: cloudRes.data.newStatus }
-              : it
-          );
-          StorageCache.saveCachedItems(synced);
-          return synced;
-        });
-      } else if (cloudRes.error.code === 'NETWORK') {
-        await StorageCache.enqueueSyncAction({
-          id: `sync-taken-${Date.now()}`,
-          kind: 'vote_taken',
-          itemId,
-          createdAt: new Date().toISOString(),
-        });
-      }
-    }
-
-    if (result.newStatus === 'taken') {
-      StorageCache.recordRescue()
-        .then((s) => setEcoStats(s))
-        .catch(() => {});
-      Alert.alert(
-        'Ogłoszenie zarchiwizowane 📦',
-        'Drugie niezależne potwierdzenie zabrania! Przedmiot został usunięty z mapy i listy.'
-      );
-    } else {
-      Alert.alert(
-        'Dziękujemy za zgłoszenie! ⚠️',
-        'Oznaczono jako „Prawdopodobnie zabrane (1/2)”. Kolejne potwierdzenie od innego sąsiada zarchiwizuje ogłoszenie.'
-      );
-    }
-  };
+  const handleVoteStillThere = (itemId: string) => handleVote(itemId, 'vote_still_there');
+  const handleVoteTaken = (itemId: string) => handleVote(itemId, 'vote_taken');
 
   // Handlers dla Tablicy Ogłoszeń
   const handleAddBoardPost = async (newPost: BoardPost) => {
@@ -1365,12 +1319,16 @@ export default function App() {
     if (isSupabaseConfigured) {
       const res = await BoardRepository.insert(newPost);
       if (!res.ok && res.error.code === 'NETWORK') {
-        await StorageCache.enqueueSyncAction({
-          id: `sync-board-${Date.now()}`,
+        const queued = await StorageCache.enqueueSyncAction({
+          id: `sync-board-${Date.now()}-${Math.random()}`,
           kind: 'insert_board_post',
           payload: newPost,
           createdAt: new Date().toISOString(),
         });
+        if (!queued) {
+          Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
+          return;
+        }
       }
     }
   };
@@ -1406,12 +1364,16 @@ export default function App() {
           return synced;
         });
       } else if (res.error.code === 'NETWORK') {
-        await StorageCache.enqueueSyncAction({
-          id: `sync-like-${Date.now()}`,
+        const queued = await StorageCache.enqueueSyncAction({
+          id: `sync-like-${Date.now()}-${Math.random()}`,
           kind: 'toggle_board_like',
           postId,
           createdAt: new Date().toISOString(),
         });
+        if (!queued) {
+          Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
+          return;
+        }
       }
     }
   };
@@ -1482,48 +1444,61 @@ export default function App() {
   const handleUpdateAdminSettings = (next: AdminSettings) => {
     setAdminSettings(next);
     setShowBetaNotice(next.bannerEnabled);
-    StorageCache.saveAdminSettings(next);
+    void StorageCache.saveAdminSettings(next).then(saved => {
+      if (!saved) Alert.alert('Nie zapisano ustawień', 'Zmiany działają tylko do ponownego uruchomienia aplikacji.');
+    });
   };
 
-  const handleAdminRestoreItem = (itemId: string) => {
-    const hours = adminSettings.autoExpireHours ?? 6;
-    const days = adminSettings.autoExpireOddamDays ?? 14;
-    let detailExpiry = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
-    setItems((prev) => {
-      const updated = prev.map((it) => {
-        if (it.id !== itemId) return it;
-        const ttlMs = it.type === 'oddam' ? days * 24 * 60 * 60 * 1000 : hours * 60 * 60 * 1000;
-        const newExpiry = new Date(Date.now() + ttlMs).toISOString();
-        detailExpiry = newExpiry;
-        return { ...it, status: 'active' as const, takenVotes: 0, expiresAt: newExpiry };
-      });
-      StorageCache.saveCachedItems(updated);
-      return updated;
-    });
-    if (detailItem?.id === itemId) {
-      setDetailItem((prev) =>
-        prev ? { ...prev, status: 'active', takenVotes: 0, expiresAt: detailExpiry } : null
-      );
+  const restoreListings = async (ids: Set<string>) => {
+    const confirmed: string[] = [];
+    const now = Date.now();
+    const snapshot = items.filter(item => ids.has(item.id));
+    for (const item of snapshot) {
+      const action = renewalFor(item, now, adminSettings);
+      if (await changeDeadline(item, action)) confirmed.push(item.id);
     }
-    restoreItemInCloud(itemId);
+    const failed = ids.size - confirmed.length;
+    Alert.alert(failed ? 'Nie wszystkie zmiany potwierdzono' : 'Zaktualizowano ważność',
+      `Potwierdzone: ${confirmed.length} z ${ids.size}.`);
+    return confirmed;
   };
 
-  const handleAdminArchiveItem = (itemId: string) => {
-    setItems((prev) => {
-      const updated = prev.map((it) =>
-        it.id === itemId ? { ...it, status: 'taken' as const } : it
-      );
-      StorageCache.saveCachedItems(updated);
-      return updated;
-    });
-    if (detailItem?.id === itemId) {
-      setDetailItem(null);
+  const handleAdminRestoreItem = (itemId: string) => restoreListings(new Set([itemId]));
+
+  const archiveListings = async (ids: Set<string>, target: 'archived' | 'taken') => {
+    const confirmed: string[] = [];
+    for (const item of items.filter(it => ids.has(it.id))) {
+      if (pendingChanges.current.has(item.id)) continue;
+      pendingChanges.current.add(item.id);
+      try {
+        const result = await archiveItemInCloud(item, target);
+        if (result.ok) {
+          applyServerItem(result.data);
+          confirmed.push(item.id);
+          setDetailItem(prev => prev?.id === item.id ? null : prev);
+          setSelectedMapItem(prev => prev?.id === item.id ? null : prev);
+          void cancelOddamExpiryReminder(item.id);
+        } else {
+          const fresh = await fetchSingleItemFromCloud(item.id);
+          if (fresh.ok && fresh.data) applyServerItem(fresh.data);
+        }
+      } catch {
+        // Count only confirmed records, including in a partially completed batch.
+      } finally {
+        pendingChanges.current.delete(item.id);
+      }
     }
-    if (selectedMapItem?.id === itemId) {
-      setSelectedMapItem(null);
+    if (confirmed.length !== ids.size) {
+      Alert.alert('Nie potwierdzono wszystkich zmian',
+        `Zapisano ${confirmed.length} z ${ids.size}. Sprawdź aktualny status i uprawnienia.`);
     }
-    archiveItemInCloud(itemId);
+    return confirmed;
   };
+
+  const handleAdminArchiveItem = async (itemId: string) =>
+    (await archiveListings(new Set([itemId]), 'archived')).length === 1;
+
+
 
   const handleAdminDeleteItem = (itemId: string) => {
     setItems((prev) => {
@@ -1610,21 +1585,10 @@ export default function App() {
     action: 'restore' | 'archive' | 'delete'
   ) => {
     const idSet = new Set(itemIds);
-    const hours = adminSettings.autoExpireHours ?? 6;
-    const days = adminSettings.autoExpireOddamDays ?? 14;
+    if (action === 'restore') return restoreListings(idSet);
+    if (action === 'archive') return archiveListings(idSet, 'archived');
     setItems((prev) => {
-      const next =
-        action === 'delete'
-          ? prev.filter((it) => !idSet.has(it.id))
-          : prev.map((it) => {
-              if (!idSet.has(it.id)) return it;
-              if (action === 'restore') {
-                const ttlMs = it.type === 'oddam' ? days * 24 * 60 * 60 * 1000 : hours * 60 * 60 * 1000;
-                const newExpiry = new Date(Date.now() + ttlMs).toISOString();
-                return { ...it, status: 'active' as const, takenVotes: 0, expiresAt: newExpiry };
-              }
-              return { ...it, status: 'taken' as const };
-            });
+      const next = prev.filter(it => !idSet.has(it.id));
       StorageCache.saveCachedItems(next);
       return next;
     });
@@ -1637,25 +1601,13 @@ export default function App() {
       });
     }
 
-    if (detailItem && idSet.has(detailItem.id)) {
-      if (action === 'restore') {
-        const ttlMs = detailItem.type === 'oddam' ? days * 24 * 60 * 60 * 1000 : hours * 60 * 60 * 1000;
-        const detailExpiry = new Date(Date.now() + ttlMs).toISOString();
-        setDetailItem((prev) =>
-          prev ? { ...prev, status: 'active', takenVotes: 0, expiresAt: detailExpiry } : null
-        );
-      } else {
-        setDetailItem(null);
-      }
-    }
-    if (selectedMapItem && idSet.has(selectedMapItem.id) && action !== 'restore') {
+    if (detailItem && idSet.has(detailItem.id)) setDetailItem(null);
+    if (selectedMapItem && idSet.has(selectedMapItem.id)) {
       setSelectedMapItem(null);
     }
 
     for (const id of itemIds) {
-      if (action === 'restore') restoreItemInCloud(id);
-      else if (action === 'archive') archiveItemInCloud(id);
-      else deleteItemFromCloud(id);
+      deleteItemFromCloud(id);
     }
   };
 
@@ -1701,12 +1653,7 @@ export default function App() {
     });
   };
 
-  const handleAdminUpdateBannerInterval = (seconds: number) => {
-    handleUpdateAdminSettings({
-      ...adminSettings,
-      bannerIntervalSeconds: Math.max(1, Math.min(30, Math.round(seconds))),
-    });
-  };
+
 
   const handleAdminResetAllBanners = () => {
     handleUpdateAdminSettings({
@@ -1738,11 +1685,11 @@ export default function App() {
 
   const handleAdminSyncCloud = async (): Promise<number> => {
     await flushPendingSyncQueue();
+    const version = ++refreshVersion.current;
     const res = await fetchItemsFromCloud();
     if (res.ok) {
       setCloudLoadError(null);
-      setItems(res.data);
-      await StorageCache.saveCachedItems(res.data);
+      await applyListingPage(res.data, version);
       return res.data.length;
     }
     return 0;
@@ -1848,13 +1795,13 @@ export default function App() {
   if (!fontsLoaded && !fontError) return null;
 
   const expiringOddamItems = items.filter((item) => {
-    if (item.type !== 'oddam' || item.status === 'taken') return false;
+    if (item.type !== 'oddam' || item.status === 'taken' || item.status === 'archived') return false;
     const isOwned = Boolean(
       currentUser && (item.userId === currentUser.id)
     );
     if (!isOwned || !item.expiresAt) return false;
     const msLeft = new Date(item.expiresAt).getTime() - Date.now();
-    return msLeft <= 48 * 60 * 60 * 1000;
+    return msLeft <= adminSettings.expiringWindowHours * 60 * 60 * 1000;
   });
 
   const visibleNotifications = notificationsLog.filter((notification) =>
@@ -1873,7 +1820,7 @@ export default function App() {
   };
 
   return (
-    <SafeAreaProvider><DarkMode.Provider value={dark}>
+    <SafeAreaProvider><GlobalSettingsContext.Provider value={config.settings}><DarkMode.Provider value={dark}>
       <EmailConfirmationNotice />
       <PasswordRecoveryModal />
       <AccountContext.Provider value={{
@@ -1926,16 +1873,16 @@ export default function App() {
                             {expired ? '⚠️ Ogłoszenie wygasło' : '⏳ Wygasa wkrótce'}: „{item.title}”
                           </Text>
                           <Text style={styles.notifCardBody}>
-                            Typ Oddam • Nadal aktualne? Przedłuż widoczność jednym kliknięciem.
+                            Typ Oddam • {expired ? 'Przywrócić ogłoszenie?' : 'Nadal aktualne?'}
                           </Text>
                           <View style={styles.notifActionsRow}>
                             <TouchableOpacity
-                              style={styles.extend14Btn}
+                              style={styles.renewBtn}
                               disabled={isBusy}
-                              onPress={() => void handleExtendOddam14Days(item.id)}
+                              onPress={() => void handleExtendOddam(item.id)}
                             >
-                              <Text style={styles.extend14BtnText}>
-                                {isBusy ? 'Przedłużanie...' : 'Przedłuż o 14 dni'}
+                              <Text style={styles.renewBtnText}>
+                                {isBusy ? 'Zapisywanie...' : expired ? 'Przywróć' : `Przedłuż o ${adminSettings.extensionHours} godz.`}
                               </Text>
                             </TouchableOpacity>
                             <TouchableOpacity
@@ -2005,6 +1952,11 @@ export default function App() {
 
         {!isDesktopWeb && (
           <View style={styles.mobileAccountNav}>
+            {config.editable && (
+              <TouchableOpacity style={styles.mobileAccountButton} accessibilityRole="button" accessibilityLabel="Parametry globalne" onPress={() => showConfig(true)}>
+                <MaterialCommunityIcons name="tune" size={24} color="#059669" />
+              </TouchableOpacity>
+            )}
             <TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
               <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>
               <AccountAvatar uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
@@ -2022,6 +1974,7 @@ export default function App() {
         )}
         {isDesktopWeb ? (
           <DesktopWebLayout
+            onOpenConfig={config.editable ? () => showConfig(true) : undefined}
             items={items.filter((i) => isItemActive(i) && !isAuthorBlocked(i.authorName))}
             boardPosts={boardPosts.filter((p) => !isAuthorBlocked(p.authorName))}
             savedItemIds={savedItemIds}
@@ -2130,7 +2083,8 @@ export default function App() {
             isDark={dark}
             adsEnabled={adminSettings.adsEnabled}
             customBanners={adminSettings.customBanners}
-            bannerIntervalSeconds={adminSettings.bannerIntervalSeconds || 4}
+            bannerIntervalSeconds={adminSettings.bannerIntervalSeconds}
+            adPauseSeconds={adminSettings.adPauseSeconds}
           />
         )}
 
@@ -2194,7 +2148,8 @@ export default function App() {
               showAuthControls={adminSettings.accountsEnabled}
               adsEnabled={adminSettings.adsEnabled}
               customBanners={adminSettings.customBanners}
-              bannerIntervalSeconds={3}
+              bannerIntervalSeconds={adminSettings.bannerIntervalSeconds}
+            adPauseSeconds={adminSettings.adPauseSeconds}
               showOnlineBadge={registeredCount !== null}
               onOpenAdmin={() => setIsAdminModalVisible(true)}
               onOpenLogin={adminSettings.accountsEnabled ? () => setIsLoginModalVisible(true) : undefined}
@@ -2207,7 +2162,7 @@ export default function App() {
             />
           ) : viewMode === 'map' ? (
             <MapViewTab
-              items={filteredItems}
+              items={mapListings(filteredItems, userCoords, config.settings)}
               userCoords={userCoords}
               selectedItem={selectedMapItem}
               onSelectItem={setSelectedMapItem}
@@ -2585,6 +2540,7 @@ export default function App() {
 
         {/* Modals */}
         <AddItemModal
+          key={`${autoExpireHours}-${autoExpireOddamDays}`}
           visible={isAddModalVisible}
           onClose={() => setIsAddModalVisible(false)}
           onAddItem={handleAddItem}
@@ -2594,12 +2550,15 @@ export default function App() {
         />
 
         <AddBoardPostModal
+          key={adminSettings.boardDays}
+          boardDays={adminSettings.boardDays}
           visible={isAddBoardModalVisible}
           onClose={() => setIsAddBoardModalVisible(false)}
           onAddPost={handleAddBoardPost}
         />
 
         <ItemDetailModal
+          extensionHours={adminSettings.extensionHours}
           item={detailItem}
           visible={!!detailItem}
           onClose={() => setDetailItem(null)}
@@ -2614,12 +2573,14 @@ export default function App() {
           onOpenChat={() => handleOpenChat(detailItem)}
           onBlockAuthor={name=>{if(detailItem?.userId)void changeBlock(detailItem.userId,name,true).catch(e=>Alert.alert(e.message));else Alert.alert("Brak konta autora.")}}
           onDeleteItem={handleAdminDeleteItem}
-          onArchiveItem={handleAdminArchiveItem}
-          onExtendOddam={handleExtendOddam14Days}
+          onArchiveItem={async id => { await archiveListings(new Set([id]), 'taken'); }}
+          onExtendOddam={handleExtendOddam}
           onReportItem={handleReportItem}
         />
 
         <NeighborhoodModal
+          extensionHours={adminSettings.extensionHours}
+          reminderHours={adminSettings.reminderHours}
           visible={isNeighborhoodModalVisible}
           onClose={() => setIsNeighborhoodModalVisible(false)}
           settings={neighborhoodSettings}
@@ -2662,7 +2623,20 @@ export default function App() {
 
         {/* Panel Administratora */}
         {currentUser?.id && <AccountNotice key={currentUser.id} />}
+        <ConfigModal visible={configVisible} animationType="slide" onRequestClose={() => showConfig(false)}>
+          <SafeAreaView style={{flex:1, backgroundColor:'#fff'}}>
+            <View style={{width:'100%', maxWidth:640, flex:1, alignSelf:'center', paddingHorizontal:16}}>
+              <TouchableOpacity accessibilityRole="button" style={{paddingVertical:16,alignSelf:'flex-end'}} onPress={() => showConfig(false)}>
+                <Text style={{color:'#047857',fontWeight:'700'}}>Zamknij</Text>
+              </TouchableOpacity>
+              <ScrollView contentContainerStyle={{paddingBottom:30}}>
+                {configVisible && <AdminTimeControls config={config} />}
+              </ScrollView>
+            </View>
+          </SafeAreaView>
+        </ConfigModal>
         <AdminPanelModal
+          config={config}
           visible={isAdminModalVisible}
           onClose={() => setIsAdminModalVisible(false)}
           items={items}
@@ -2690,7 +2664,6 @@ export default function App() {
           onDeleteBoardPost={handleAdminDeleteBoardPost}
           onToggleBlockAuthor={handleAdminToggleBlockAuthor}
           onUpdateBannerImage={handleAdminUpdateBannerImage}
-          onUpdateBannerInterval={handleAdminUpdateBannerInterval}
           onResetAllBanners={handleAdminResetAllBanners}
           onPublishOfficialNotice={handleAdminPublishOfficialNotice}
           onSyncCloud={handleAdminSyncCloud}
@@ -2727,12 +2700,12 @@ export default function App() {
         </Modal>
         </SafeAreaView>
       </View>
-    </DarkMode.Provider></SafeAreaProvider>
+    </DarkMode.Provider></GlobalSettingsContext.Provider></SafeAreaProvider>
   );
 }
 
 const baseStyles = StyleSheet.create({
-  mobileAccountNav: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 12, gap: 4, zIndex: 2 },
+  mobileAccountNav: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', paddingHorizontal: 12, gap: 4, zIndex: 2 },
   mobileAccountButton: { minWidth: 44, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 6 },
   mobileAccountLabel: { fontFamily: APP_FONT, color: '#065F46', fontSize: 13 },
   accountOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#0008' },
@@ -3245,13 +3218,13 @@ const baseStyles = StyleSheet.create({
     gap: 8,
     marginTop: 6,
   },
-  extend14Btn: {
+  renewBtn: {
     backgroundColor: '#059669',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
   },
-  extend14BtnText: {
+  renewBtnText: {
     fontFamily: APP_FONT,
     fontSize: 12,
     fontWeight: '800',

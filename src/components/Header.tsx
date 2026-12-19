@@ -20,6 +20,7 @@ interface HeaderProps {
   isDark?: boolean;
   adsEnabled?: boolean;
   customBanners?: CustomBannerImages;
+  adPauseSeconds?: number;
   bannerIntervalSeconds?: number;
 }
 
@@ -36,6 +37,7 @@ export const Header: React.FC<HeaderProps> = ({
   isDark = false,
   adsEnabled = true,
   customBanners,
+  adPauseSeconds = 0,
   bannerIntervalSeconds = 4,
 }) => {
   const styles=useThemeStyles(baseStyles);
@@ -50,12 +52,12 @@ export const Header: React.FC<HeaderProps> = ({
 
   React.useEffect(() => {
     if (currentSlotBanners.length <= 1) return;
-    const intervalMs = Math.max(1, bannerIntervalSeconds || 4) * 1000;
+    const intervalMs = Math.max(1, bannerIntervalSeconds + (activeSlideIdx === currentSlotBanners.length - 1 ? adPauseSeconds : 0)) * 1000;
     const timer = setInterval(() => {
       setActiveSlideIdx((prev) => (prev + 1) % currentSlotBanners.length);
     }, intervalMs);
     return () => clearInterval(timer);
-  }, [currentSlotBanners, bannerIntervalSeconds]);
+  }, [currentSlotBanners, bannerIntervalSeconds, adPauseSeconds, activeSlideIdx]);
 
   const currentBannerSource = currentSlotBanners[activeSlideIdx % currentSlotBanners.length] ||
     (currentSlotId ? resolveBannerSource(currentSlotId, customBanners) : undefined);

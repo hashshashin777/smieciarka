@@ -1,3 +1,5 @@
+import { useSettings } from '../hooks/useGlobalSettings';
+import { listingExpiryMs } from '../utils/listingExpiry';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useEffect, useState } from 'react';
 import {
@@ -38,6 +40,7 @@ interface ItemDetailModalProps {
   onBlockAuthor?: (authorName: string) => void;
   onDeleteItem?: (itemId: string) => void | Promise<void>;
   onArchiveItem?: (itemId: string) => void | Promise<void>;
+  extensionHours: number;
   onExtendOddam?: (itemId: string) => void | Promise<void>;
 }
 
@@ -58,12 +61,14 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onBlockAuthor,
   onDeleteItem,
   onArchiveItem,
+  extensionHours,
   onExtendOddam,
 }) => {
   const styles=useThemeStyles(baseStyles);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isVoting, setIsVoting] = useState(false);
   const [failedPhotos, setFailedPhotos] = useState<Record<string, boolean>>({});
+  const globalConfig = useSettings();
   const [isOwner, setIsOwner] = useState(false);
 
   useWebModalEscape(visible, onClose);
@@ -105,7 +110,9 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   const categoryMeta = CATEGORIES.find((c) => c.id === item.category) || CATEGORIES[CATEGORIES.length - 1];
   const isWystawka = item.type === 'wystawka';
   const publicPickupAddress = item.location.publishExactPickupAddress ? item.location.address : undefined;
-  const countdown = formatRemainingCountdown(item.expiresAt, item.createdAt, item.durationDays, nowMs);
+  const expiry = listingExpiryMs(item);
+  const deadline = Number.isFinite(expiry) ? new Date(expiry) : null;
+  const countdown = formatRemainingCountdown(deadline?.toISOString(), undefined, undefined, nowMs);
   const distance = userCoords
     ? calculateDistance(userCoords.latitude, userCoords.longitude, item.location.latitude, item.location.longitude)
     : null;
@@ -123,7 +130,6 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
     setIsVoting(true);
     try {
       await onVoteStillThere(item.id);
-      Alert.alert('Dziękujemy!', 'Potwierdzono, że wystawka wciąż jest dostępna.');
     } finally {
       setIsVoting(false);
     }
@@ -368,7 +374,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   </Text>
                   <Text style={styles.countdownBoxSub}>
                     {countdown.isExpired
-                      ? 'To ogłoszenie wygasło. Autor lub moderator może je przedłużyć.'
+                      ? 'To ogłoszenie wygasło. Autor lub moderator może je przywrócić.'
                       : 'Zegar odlicza czas do wygaśnięcia od momentu wystawienia ogłoszenia.'}
                   </Text>
                 </View>
@@ -451,7 +457,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 <View style={styles.pickupItemRow}>
                   <Text style={styles.pickupItemLabel}>Ważność:</Text>
                   <Text style={styles.pickupItemValue}>
-                    14 dni (do {new Date(item.expiresAt || nowMs + 14 * 86400000).toLocaleDateString('pl-PL')})
+                    {deadline ? deadline.toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : 'Brak terminu'}
                   </Text>
                 </View>
               </View>
@@ -473,19 +479,11 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 <View style={styles.statusBoxHeader}>
                   <MaterialCommunityIcons name="clock-outline" size={20} color={THEME.wystawka} />
                   <Text style={styles.statusBoxTitle}>
-                    {(() => {
-                      const expiry = item.expiresAt
-                        ? new Date(item.expiresAt).getTime()
-                        : new Date(item.createdAt).getTime() + 6 * 60 * 60 * 1000;
-                      const diffMins = Math.max(0, Math.floor((expiry - nowMs) / (60 * 1000)));
-                      const h = Math.floor(diffMins / 60);
-                      const m = diffMins % 60;
-                      return `Ważność wystawki: ok. ${h}h ${m}min`;
-                    })()}
+                    Ważność wystawki: {countdown.formatted}
                   </Text>
                 </View>
                 <Text style={styles.statusBoxDesc}>
-                  Wystawki uliczne są aktywne przez 6 godzin. Potwierdź obecność, aby przedłużyć widoczność o kolejne 2 godziny!
+                  Potwierdź, jeśli przedmiot nadal jest na miejscu.
                 </Text>
                 <View style={styles.voteRow}>
                   <TouchableOpacity
@@ -508,16 +506,16 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   >
                     <MaterialCommunityIcons name="check" size={18} color="#DC2626" />
                     <Text style={[styles.voteBtnText, { color: '#DC2626' }]}>
-                      {item.takenVotes === 1 ? 'Potwierdź brak (1/2)' : 'Już zabrane'}
+                      {item.takenVotes > 0 ? `Potwierdź brak (${item.takenVotes}/${globalConfig.voteThreshold})` : 'Już zabrane'}
                     </Text>
                   </TouchableOpacity>
                 </View>
 
-                {item.takenVotes === 1 && (
+                {item.takenVotes > 0 && (
                   <View style={styles.takenWarningBox}>
                     <MaterialCommunityIcons name="alert-circle" size={18} color="#D97706" />
                     <Text style={styles.takenWarningText}>
-                      Jeden użytkownik zgłosił, że przedmiot mógł zostać już zabrany (1/2 potwierdzeń). Jeśli wciąż stoi, kliknij „Jeszcze stoi”!
+                      Zgłoszenia zabrania: {item.takenVotes}/{globalConfig.voteThreshold}. Jeśli wciąż stoi, kliknij „Jeszcze stoi”!
                     </Text>
                   </View>
                 )}
@@ -563,15 +561,15 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   Możesz oznaczyć ten przedmiot jako oddany lub bezpowrotnie usunąć ogłoszenie.
                 </Text>
                 <View style={styles.ownerActionRow}>
-                  {item.type === 'oddam' && item.status !== 'taken' && onExtendOddam && (
+                  {item.type === 'oddam' && item.status !== 'taken' && item.status !== 'archived' && onExtendOddam && (
                     <TouchableOpacity
                       style={styles.ownerArchiveBtn}
                       onPress={() => void onExtendOddam(item.id)}
                       accessibilityRole="button"
-                      accessibilityLabel="Przedłuż ogłoszenie o 14 dni"
+                      accessibilityLabel={item.status === 'expired' || countdown.isExpired ? 'Przywróć ogłoszenie' : `Przedłuż ogłoszenie o ${extensionHours} godz.`}
                     >
                       <MaterialCommunityIcons name="clock-plus-outline" size={16} color="#047857" />
-                      <Text style={styles.ownerArchiveBtnText}>Przedłuż o 14 dni</Text>
+                      <Text style={styles.ownerArchiveBtnText}>{item.status === 'expired' || countdown.isExpired ? 'Przywróć' : `Przedłuż o ${extensionHours} godz.`}</Text>
                     </TouchableOpacity>
                   )}
                   {item.status === 'active' && onArchiveItem && (
@@ -587,7 +585,6 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                               text: 'Tak, oznacz jako oddany',
                               onPress: async () => {
                                 await onArchiveItem(item.id);
-                                onClose();
                               },
                             },
                           ]

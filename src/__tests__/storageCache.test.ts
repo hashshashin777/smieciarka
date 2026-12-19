@@ -63,6 +63,24 @@ describe('StorageCache and neighborhood helpers', () => {
     expect(mockStore.get('smieciarka_items_cache_v1')).toContain('keep-me');
   });
 
+  it('serializes offline inserts and acknowledges only the exact action', async () => {
+    const action = (id: string) => ({ id, itemId: 'item', kind: 'vote_taken' as const, createdAt: '2026-01-01' });
+    await Promise.all(['a','b'].map(id => StorageCache.enqueueSyncAction(action(id))));
+    await Promise.all([StorageCache.finishSyncAction('a', true), StorageCache.enqueueSyncAction(action('c'))]);
+    await StorageCache.finishSyncAction('b', false);
+    expect(await StorageCache.getPendingSyncQueue()).toEqual([{ ...action('b'), failed: true }, action('c')]);
+  });
+
+  it('keeps the oldest operation and rejects overflow', async () => {
+    const actions = Array.from({ length: 101 }, (_, i) => ({
+      id: String(i), itemId: 'test', kind: 'vote_taken' as const, createdAt: '2026-01-01',
+    }));
+    const saved = await Promise.all(actions.map(v => StorageCache.enqueueSyncAction(v)));
+    expect(saved.filter(Boolean)).toHaveLength(100);
+    expect(saved[100]).toBe(false);
+    expect(await StorageCache.getPendingSyncQueue()).toEqual(actions.slice(0, 100));
+  });
+
   it('persists saved board IDs, liked board IDs, and sync queue actions', async () => {
     await StorageCache.saveSavedBoardPostIds(['b-1', 'b-2']);
     await StorageCache.saveLikedBoardPostIds(['b-2']);
@@ -83,10 +101,29 @@ describe('StorageCache and neighborhood helpers', () => {
     expect(await StorageCache.getPendingSyncQueue()).toEqual([]);
   });
 
+  it('upgrades the old default pair without resetting other preferences or new explicit choices', async () => {
+    const key = 'smieciarka_admin_settings_v1';
+    const old = { autoExpireHours: 6, autoExpireOddamDays: 14, adsEnabled: false };
+    mockStore.set(key, JSON.stringify(old));
+    const settings = await StorageCache.getAdminSettings();
+    expect(settings).toMatchObject({ autoExpireHours: 12, autoExpireOddamDays: 30, adsEnabled: false });
+    mockStore.set(key, JSON.stringify({ ...old, autoExpireHours: 8 }));
+    expect(await StorageCache.getAdminSettings()).toMatchObject({ autoExpireHours: 8, autoExpireOddamDays: 14 });
+    await StorageCache.saveAdminSettings({ ...settings, ...old });
+    expect(await StorageCache.getAdminSettings()).toMatchObject(old);
+  });
+
+  it('preserves all six time settings across a reload', async () => {
+    const settings = { ...await StorageCache.getAdminSettings(), autoExpireHours: 9, autoExpireOddamDays: 26,
+      extensionHours: 5, boardDays: 16, reminderHours: 7, expiringWindowHours: 36 };
+    expect(await StorageCache.saveAdminSettings(settings)).toBe(true);
+    expect(await StorageCache.getAdminSettings()).toMatchObject(settings);
+  });
+
   it('handles AdminSettings with autoExpireOddamDays correctly', async () => {
     const defaultSettings = await StorageCache.getAdminSettings();
-    expect(defaultSettings.autoExpireHours).toBe(6);
-    expect(defaultSettings.autoExpireOddamDays).toBe(14);
+    expect(defaultSettings.autoExpireHours).toBe(12);
+    expect(defaultSettings.autoExpireOddamDays).toBe(30);
     expect(defaultSettings.autoExpireEnabled).toBe(true);
 
     await StorageCache.saveAdminSettings({
@@ -100,7 +137,7 @@ describe('StorageCache and neighborhood helpers', () => {
     // Test out of range fallback (min 1, max 60)
     mockStore.set('smieciarka_admin_settings_v1', JSON.stringify({ autoExpireOddamDays: 999 }));
     const clamped = await StorageCache.getAdminSettings();
-    expect(clamped.autoExpireOddamDays).toBe(14);
+    expect(clamped.autoExpireOddamDays).toBe(30);
   });
 
   it('records and retrieves admin audit log entries (ADM-04)', async () => {

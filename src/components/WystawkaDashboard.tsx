@@ -70,6 +70,7 @@ interface WystawkaDashboardProps {
   userCoords?: { latitude: number; longitude: number } | null;
   adsEnabled?: boolean;
   customBanners?: CustomBannerImages;
+  adPauseSeconds?: number;
   bannerIntervalSeconds?: number;
   showOnlineBadge?: boolean;
   onOpenAdmin?: () => void;
@@ -111,6 +112,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
   userCoords = null,
   adsEnabled = true,
   customBanners,
+  adPauseSeconds = 0,
   bannerIntervalSeconds = 3,
   showOnlineBadge = true,
   onOpenAdmin,
@@ -127,12 +129,12 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
 
   React.useEffect(() => {
     if (homeBanners.length <= 1) return;
-    const intervalMs = Math.max(1, bannerIntervalSeconds || 3) * 1000;
+    const intervalMs = Math.max(1, bannerIntervalSeconds + (activeBannerIdx === homeBanners.length - 1 ? adPauseSeconds : 0)) * 1000;
     const timer = setInterval(() => {
       setActiveBannerIdx((prev) => (prev + 1) % homeBanners.length);
     }, intervalMs);
     return () => clearInterval(timer);
-  }, [homeBanners, bannerIntervalSeconds]);
+  }, [homeBanners, bannerIntervalSeconds, adPauseSeconds, activeBannerIdx]);
 
   // Samoczynne przewijanie do wskazanego elementu w samouczku
   React.useEffect(() => {

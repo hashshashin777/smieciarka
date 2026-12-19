@@ -1,3 +1,4 @@
+import { ODDAM_DAYS } from './listingExpiry';
 import { Alert, Linking, Platform } from 'react-native';
 
 export function calculateDistance(
@@ -145,7 +146,7 @@ export function formatRemainingCountdown(
   if (targetMs === 0 && createdAt) {
     const createdMs = new Date(createdAt).getTime();
     if (Number.isFinite(createdMs)) {
-      const days = typeof durationDays === 'number' && durationDays > 0 ? durationDays : 14;
+      const days = typeof durationDays === 'number' && durationDays > 0 ? durationDays : ODDAM_DAYS;
       targetMs = createdMs + days * 24 * 60 * 60 * 1000;
     }
   }

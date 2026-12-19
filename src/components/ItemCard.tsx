@@ -1,3 +1,4 @@
+import { useSettings } from '../hooks/useGlobalSettings';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
 import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
@@ -32,6 +33,7 @@ const ItemCardComponent: React.FC<ItemCardProps> = ({
     : null;
 
   const isWystawka = item.type === 'wystawka';
+  const globalConfig = useSettings();
   const countdown = useCountdown(item.expiresAt, item.createdAt, item.durationDays);
 
   return (
@@ -167,7 +169,7 @@ const ItemCardComponent: React.FC<ItemCardProps> = ({
           {item.takenVotes >= 1 && (
             <View style={styles.takenWarningBadge}>
               <MaterialCommunityIcons name="alert-circle-outline" size={12} color="#B45309" />
-              <Text style={styles.takenWarningBadgeText}>Może być zabrane (1/2)</Text>
+              <Text style={styles.takenWarningBadgeText}>Może być zabrane ({item.takenVotes}/{globalConfig.voteThreshold})</Text>
             </View>
           )}
 

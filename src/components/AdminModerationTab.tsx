@@ -1,3 +1,5 @@
+import { useSettings } from '../hooks/useGlobalSettings';
+import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
@@ -56,12 +58,13 @@ export interface AdminModerationTabProps {
   onUpdateItem: (updatedItem: PostItem) => void;
   onResetItemFlags: (itemId: string) => void;
   onRestoreItem: (itemId: string) => void;
-  onArchiveItem: (itemId: string) => void;
+  onArchiveItem: (itemId: string) => Promise<boolean>;
   onDeleteItem: (itemId: string) => void;
-  onBulkItemAction: (itemIds: string[], action: 'restore' | 'archive' | 'delete') => void;
+  onBulkItemAction: (itemIds: string[], action: 'restore' | 'archive' | 'delete') => void | Promise<string[]>;
   onUpdateBoardPost: (updatedPost: BoardPost) => void;
   onDeleteBoardPost: (postId: string) => void;
   onToggleBlockAuthor: (authorName: string) => void;
+  extensionHours: number;
   autoExpireHours?: number;
   autoExpireOddamDays?: number;
   currentActorName?: string;
@@ -82,8 +85,9 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
   onUpdateBoardPost,
   onDeleteBoardPost,
   onToggleBlockAuthor,
-  autoExpireHours = 6,
-  autoExpireOddamDays = 14,
+  extensionHours,
+  autoExpireHours = WYSTAWKA_HOURS,
+  autoExpireOddamDays = ODDAM_DAYS,
   currentActorName = 'Moderator',
 }) => {
   const [subTab, setSubTab] = useState<ModerationSubTab>('reports');
@@ -228,7 +232,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
       if (isAct) {
         active += 1;
         if (item.takenVotes > 0 || isItemReported) flagged += 1;
-      } else if (item.status === 'taken') {
+      } else if ((item.status === 'taken' || item.status === 'archived')) {
         archived += 1;
       } else {
         expired += 1;
@@ -294,8 +298,8 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
       const isAct = isItemActiveCheck(item);
       if (statusFilter === 'active' && !isAct) return false;
       if (statusFilter === 'flagged' && !(isAct && (item.takenVotes > 0 || Boolean(reportsMap[item.id])))) return false;
-      if (statusFilter === 'expired' && !(!isAct && item.status !== 'taken')) return false;
-      if (statusFilter === 'archived' && !(!isAct && item.status === 'taken')) return false;
+      if (statusFilter === 'expired' && !(!isAct && item.status !== 'taken' && item.status !== 'archived')) return false;
+      if (statusFilter === 'archived' && !(!isAct && (item.status === 'taken' || item.status === 'archived'))) return false;
       if (typeFilter !== 'all' && item.type !== typeFilter) return false;
       if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
 
@@ -393,7 +397,8 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
   };
 
   // Obsługa akcji zbiorczych (ADM-03)
-  const handleBulkAction = (action: 'restore' | 'archive' | 'delete') => {
+  const globalConfig = useSettings();
+  const handleBulkAction = async (action: 'restore' | 'archive' | 'delete') => {
     if (selectedIds.length === 0) return;
 
     if (action === 'delete') {
@@ -424,21 +429,20 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
     }
 
     if (action === 'restore') {
-      const selectedItems = items.filter((it) => selectedIds.includes(it.id));
-      const countWystawka = selectedItems.filter((it) => it.type === 'wystawka').length;
-      const countOddam = selectedItems.filter((it) => it.type === 'oddam').length;
 
       Alert.alert(
-        'Zatwierdź / Odnów czas trwania',
-        `Przedłużysz widoczność ${selectedIds.length} ogłoszeń zgodnie z ich typem:\n` +
-          `• ${countWystawka} wystawek (+${autoExpireHours}h)\n` +
-          `• ${countOddam} ogłoszeń „oddam” (+${autoExpireOddamDays} dni).`,
+        'Zmień ważność ogłoszeń',
+        `Aktywne ogłoszenia zostaną przedłużone o ${extensionHours} godz. Pozostałe wrócą na mapę na ${autoExpireHours} godz. (Wystawka) lub ${autoExpireOddamDays} dni (Oddam).`,
         [
           { text: 'Anuluj', style: 'cancel' },
           {
-            text: 'Przedłuż czas',
-            onPress: () => {
-              onBulkItemAction(selectedIds, 'restore');
+            text: 'Zatwierdź',
+            onPress: async () => {
+              const confirmed = await onBulkItemAction(selectedIds, 'restore');
+              if (!confirmed?.length) return;
+              const saved = items.filter(it => confirmed.includes(it.id));
+              const countWystawka = saved.filter(it => it.type === 'wystawka').length;
+              const countOddam = saved.filter(it => it.type === 'oddam').length;
               void recordAdminAuditLogInCloud({
                 actorName: currentActorName,
                 actorRole: 'moderator',
@@ -446,14 +450,16 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                 targetType: 'bulk',
                 targetId: 'multiple',
                 details: {
-                  count: selectedIds.length,
+                  count: confirmed.length,
+                  requested: selectedIds.length,
                   countWystawka,
                   countOddam,
+                  extensionHours,
                   autoExpireHours,
                   autoExpireOddamDays,
                 },
               });
-              setSelectedIds([]);
+              setSelectedIds(prev => prev.filter(id => !confirmed.includes(id)));
             },
           },
         ]
@@ -462,16 +468,17 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
     }
 
     // archive
-    onBulkItemAction(selectedIds, action);
+    const confirmed = await onBulkItemAction(selectedIds, action);
+    if (!confirmed?.length) return;
     void recordAdminAuditLogInCloud({
       actorName: currentActorName,
       actorRole: 'moderator',
       action: 'bulk_archive',
       targetType: 'bulk',
       targetId: 'multiple',
-      details: { count: selectedIds.length, ids: selectedIds },
+      details: { count: confirmed.length, ids: confirmed },
     });
-    setSelectedIds([]);
+    setSelectedIds(prev => prev.filter(id => !confirmed.includes(id)));
   };
 
   const handleConfirmDeleteItem = (item: PostItem) => {
@@ -530,6 +537,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
     resolution: 'action_taken' | 'dismissed',
     notes: string
   ) => {
+    if (resolution === 'action_taken' && modCase.targetType === 'item' && !(await onArchiveItem(modCase.targetId))) return;
     const res = await resolveModerationCaseInCloud(
       modCase.targetType,
       modCase.targetId,
@@ -543,9 +551,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
 
     // Aktualizacja w interfejsie
     if (resolution === 'action_taken') {
-      if (modCase.targetType === 'item') {
-        onArchiveItem(modCase.targetId);
-      } else {
+      if (modCase.targetType !== 'item') {
         onDeleteBoardPost(modCase.targetId);
       }
     } else if (resolution === 'dismissed') {
@@ -1121,7 +1127,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                   disabled={selectedIds.length === 0}
                 >
                   <Text style={[styles.bulkActionText, { color: '#047857' }]}>
-                    Zatwierdź / Odnów (TTL wg typu)
+                    Przedłuż lub przywróć
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -1352,13 +1358,13 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                           { color: active ? '#059669' : '#64748B' },
                         ]}
                       >
-                        {active ? 'Aktywne' : item.status === 'taken' ? 'Zabrane' : 'Wygasłe'}
+                        {active ? 'Aktywne' : item.status === 'archived' ? 'Zarchiwizowane' : item.status === 'taken' ? 'Zabrane' : 'Wygasłe'}
                       </Text>
                     </View>
 
                     {item.takenVotes > 0 && active && (
                       <View style={styles.flaggedTag}>
-                        <Text style={styles.flaggedTagText}>⚠️ {item.takenVotes}/2</Text>
+                        <Text style={styles.flaggedTagText}>⚠️ {item.takenVotes}/{globalConfig.voteThreshold}</Text>
                       </View>
                     )}
 
@@ -1421,18 +1427,13 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                     </TouchableOpacity>
                   )}
 
-                  {/* Poprawiona etykieta czasu trwania: +6h dla wystawki, +14d dla oddam (ADM-03) */}
                   <TouchableOpacity
                     style={[styles.modActionBtn, styles.modActionRestore]}
                     onPress={() => onRestoreItem(item.id)}
                   >
                     <MaterialCommunityIcons name="refresh" size={14} color="#047857" />
                     <Text style={[styles.modActionBtnText, { color: '#047857' }]}>
-                      {active
-                        ? item.type === 'oddam'
-                          ? `+${autoExpireOddamDays}d`
-                          : `+${autoExpireHours}h`
-                        : 'Przywróć'}
+                      {active ? `+${extensionHours} godz.` : 'Przywróć'}
                     </Text>
                   </TouchableOpacity>
 

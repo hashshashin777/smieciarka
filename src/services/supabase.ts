@@ -380,6 +380,9 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
   });
 
   if (error) {
+    if (error.message.includes('listing_daily_limit') || error.message.includes('listing_active_limit')) {
+      return fail('VALIDATION', 'Osiągnięto limit dzienny lub aktywnych ogłoszeń.');
+    }
     return fail('NETWORK', STRINGS_PL.errors.network, error);
   }
 
@@ -396,169 +399,24 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
   });
 }
 
-export async function voteStillThereInCloud(
-  itemId: string,
-  voterKey = 'anon-device'
-): Promise<AppResult<{ stillThereVotes: number; takenVotes: number; status: PostItem['status'] }>> {
+async function submitItemVote(itemId: string, voterKey: string, vote: 'taken' | 'still_there'): Promise<AppResult<void>> {
   if (!supabase) return fail('NOT_CONFIGURED', 'Brak konfiguracji Supabase.');
-
-  const { data: rpcData, error: rpcError } = await supabase.rpc('vote_item_status', {
+  const { data, error } = await supabase.rpc('vote_item_status', {
     p_item_id: itemId,
-    p_vote_type: 'still_there',
+    p_vote_type: vote,
     p_voter_key: voterKey,
   });
-
-  if (!rpcError && Array.isArray(rpcData) && rpcData[0]) {
-    const row = rpcData[0] as {
-      still_there_votes: number;
-      taken_votes: number;
-      status: PostItem['status'];
-    };
-    return ok({
-      stillThereVotes: row.still_there_votes,
-      takenVotes: row.taken_votes,
-      status: row.status,
-    });
-  }
-
-  const { data, error: fetchError } = await supabase
-    .from('items')
-    .select('still_there_votes')
-    .eq('id', itemId)
-    .single();
-
-  if (fetchError || !data) {
-    return fail('NETWORK', STRINGS_PL.errors.network, fetchError || rpcError);
-  }
-
-  const currentVotes = (data.still_there_votes || 0) + 1;
-  const { error: updateError } = await supabase
-    .from('items')
-    .update({
-      still_there_votes: currentVotes,
-      taken_votes: 0,
-      status: 'active',
-    })
-    .eq('id', itemId);
-
-  if (updateError) {
-    return fail('NETWORK', STRINGS_PL.errors.network, updateError);
-  }
-
-  return ok({
-    stillThereVotes: currentVotes,
-    takenVotes: 0,
-    status: 'active',
-  });
-}
-
-export async function voteTakenInCloud(
-  itemId: string,
-  voterKey = 'anon-device'
-): Promise<AppResult<{ newStatus: 'active' | 'taken'; takenVotes: number; stillThereVotes: number }>> {
-  if (!supabase) return fail('NOT_CONFIGURED', 'Brak konfiguracji Supabase.');
-
-  const { data: rpcData, error: rpcError } = await supabase.rpc('vote_item_status', {
-    p_item_id: itemId,
-    p_vote_type: 'taken',
-    p_voter_key: voterKey,
-  });
-
-  if (!rpcError && Array.isArray(rpcData) && rpcData[0]) {
-    const row = rpcData[0] as {
-      still_there_votes: number;
-      taken_votes: number;
-      status: 'active' | 'taken';
-    };
-    return ok({
-      newStatus: row.status,
-      takenVotes: row.taken_votes,
-      stillThereVotes: row.still_there_votes,
-    });
-  }
-
-  const { data, error: fetchError } = await supabase
-    .from('items')
-    .select('taken_votes, still_there_votes')
-    .eq('id', itemId)
-    .single();
-
-  if (fetchError || !data) {
-    return fail('NETWORK', STRINGS_PL.errors.network, fetchError || rpcError);
-  }
-
-  const currentVotes = (data.taken_votes || 0) + 1;
-  const newStatus: 'active' | 'taken' = currentVotes >= 2 ? 'taken' : 'active';
-
-  const { error: updateError } = await supabase
-    .from('items')
-    .update({
-      taken_votes: currentVotes,
-      status: newStatus,
-    })
-    .eq('id', itemId);
-
-  if (updateError) {
-    return fail('NETWORK', STRINGS_PL.errors.network, updateError);
-  }
-
-  return ok({
-    newStatus,
-    takenVotes: currentVotes,
-    stillThereVotes: data.still_there_votes || 0,
-  });
-}
-
-export async function restoreItemInCloud(itemId: string): Promise<AppResult<void>> {
-  if (!supabase) return fail('NOT_CONFIGURED', 'Brak konfiguracji Supabase.');
-  const { error } = await supabase
-    .from('items')
-    .update({ status: 'active', taken_votes: 0 })
-    .eq('id', itemId);
-  if (error) return fail('NETWORK', STRINGS_PL.errors.network, error);
+  // An RPC refusal must never turn into a direct write to the counters.
+  if (error) return fail(error.code ? 'VALIDATION' : 'NETWORK', 'Nie potwierdzono głosu.', error);
+  if (!Array.isArray(data) || !data[0]?.status) return fail('VALIDATION', 'Nie potwierdzono głosu.');
   return ok(undefined);
 }
 
-/**
- * Przedłuża ważność ogłoszenia „Oddam” o określoną liczbę dni (domyślnie 14 dni).
- */
-export async function extendOddamItemInCloud(
-  itemId: string,
-  days = 14
-): Promise<AppResult<{ expiresAt: string }>> {
-  const newExpiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-  if (!supabase) {
-    return ok({ expiresAt: newExpiresAt });
-  }
-  const { error } = await supabase
-    .from('items')
-    .update({ status: 'active', expires_at: newExpiresAt })
-    .eq('id', itemId);
-  if (error) return fail('NETWORK', STRINGS_PL.errors.network, error);
-  return ok({ expiresAt: newExpiresAt });
-}
+export const voteStillThereInCloud = (itemId: string, voterKey: string) =>
+  submitItemVote(itemId, voterKey, 'still_there');
 
-export async function archiveItemInCloud(
-  itemId: string,
-  guestToken?: string | null
-): Promise<AppResult<void>> {
-  if (!supabase) return fail('NOT_CONFIGURED', 'Brak konfiguracji Supabase.');
-
-  const token = guestToken || (await StorageCache.getGuestItemToken(itemId));
-  if (token) {
-    const { data: rpcSuccess, error: rpcError } = await supabase.rpc('archive_guest_item', {
-      p_item_id: itemId,
-      p_token: token,
-    });
-    if (!rpcError && rpcSuccess) {
-      return ok(undefined);
-    }
-  }
-
-  const { error } = await supabase.from('items').update({ status: 'taken' }).eq('id', itemId);
-  if (error) return fail('NETWORK', STRINGS_PL.errors.network, error);
-  return ok(undefined);
-}
+export const voteTakenInCloud = (itemId: string, voterKey: string) =>
+  submitItemVote(itemId, voterKey, 'taken');
 
 export async function deleteItemFromCloud(
   itemId: string,
@@ -603,6 +461,7 @@ export async function reportItemInCloud(
   });
 
   if (error) {
+    if (error.message === 'report_daily_limit') return fail('VALIDATION', 'Osiągnięto dzienny limit zgłoszeń.');
     return fail('NETWORK', 'Nie udało się zapisać zgłoszenia w chmurze.', error);
   }
 

@@ -146,6 +146,8 @@ export const ChatRepository = {
         ? { p_conversation_id: target.conversationId }
         : { p_item_id: target.itemId }),
     });
+    if (error?.message === 'message_minute_limit') return fail('VALIDATION', 'Limit wiadomości na minutę. Spróbuj ponownie później.');
+    if (error?.message === 'message_length_limit') return fail('VALIDATION', 'Wiadomość przekracza bieżący limit znaków.');
     if (error?.code === '42501') {
       return fail('AUTH', 'Nie masz dostępu do tej rozmowy.', error);
     }
