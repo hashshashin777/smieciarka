@@ -137,7 +137,9 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   const styles=useThemeStyles(baseStyles);
   // Strona główna domyślnie otwiera się z widokiem mapy zgodnie z ustaleniami
   const results = React.useRef<HTMLElement>(null);
-  const compact = useWindowDimensions().width < 1020;
+  const {width: navWidth} = useWindowDimensions();
+  const compact = navWidth < 1140;
+  const logoHeight = compact ? 48 : 64.8;
   const linkStyle = compact ? [styles.navLink, { paddingHorizontal: 7 }] : styles.navLink;
   const [requestedTab, setActiveTab] = useState<DesktopTab>('map');
   const activeTab=allowedView(requestedTab,options,'all');
@@ -332,13 +334,28 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
             >
               <Image
                 source={require('../assets/web_logo.webp')}
-                style={[styles.webLogoImage, compact && { width: 72 }]}
+                style={{width: logoHeight * 1.5, height: logoHeight}}
                 resizeMode="contain"
               />
             </TouchableOpacity>
 
             {/* Right Action Menu */}
             <View style={[styles.topNavActions, compact && { gap: 2 }]}>
+              {currentUser?.role === 'admin' && (
+                <Pressable
+                  style={(state: any) => [
+                    styles.addCtaButton,
+                    { paddingHorizontal: compact ? 8 : 12 },
+                    (state.hovered || state.pressed) && styles.addCtaButtonHovered,
+                  ]}
+                  onPress={onOpenAdmin}
+                  accessibilityRole="button"
+                  accessibilityLabel="Panel Administratora"
+                >
+                  <MaterialCommunityIcons name="shield-crown-outline" size={22} color="#102B25" />
+                  <Text style={styles.addCtaButtonText}>Admin</Text>
+                </Pressable>
+              )}
               {/* Czat */}
               <TouchableOpacity
                 style={[linkStyle, activeTab === 'chat' && styles.navLinkActive]}
@@ -375,22 +392,9 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 />
               </TouchableOpacity>
 
-              {onOpenConfig && (
+              {onOpenConfig && (navWidth >= 940 || currentUser?.role !== 'admin') && (
                 <TouchableOpacity style={linkStyle} accessibilityRole="button" accessibilityLabel="Parametry globalne" onPress={onOpenConfig}>
                   <MaterialCommunityIcons name="tune" size={24} color="#FFFFFF" />
-                </TouchableOpacity>
-              )}
-              {/* Admin Pill (dla roli admin) */}
-              {currentUser?.role === 'admin' && (
-                <TouchableOpacity
-                  style={[linkStyle, styles.adminPill]}
-                  onPress={onOpenAdmin}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Panel Administratora"
-                >
-                  <MaterialCommunityIcons name="shield-crown-outline" size={21.6} color="#FBBF24" />
-                  {!compact && <Text style={[styles.navLinkText, { color: '#FBBF24', fontWeight: '700' }]}>Admin</Text>}
                 </TouchableOpacity>
               )}
 
@@ -421,10 +425,10 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 <MaterialCommunityIcons name="plus" size={24} color="#102B25" />
                 <Text style={styles.addCtaButtonText}>Dodaj ogłoszenie</Text>
               </Pressable>
-              {adminSettings.accountsEnabled&&<><View style={styles.accountDivider} />
-              <TouchableOpacity style={linkStyle} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
-                <Text style={styles.navLinkText}>Moje konto</Text>
-                <AccountAvatar name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} desktop color="#FFFFFF" />
+              {adminSettings.accountsEnabled&&<>{navWidth >= 940 && <View style={styles.accountDivider} />}
+              <TouchableOpacity style={[linkStyle,{paddingVertical:0}]} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
+                {navWidth >= 940 && <Text style={styles.navLinkText}>Moje konto</Text>}
+                <AccountAvatar size={logoHeight} name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} desktop color="#FFFFFF" />
               </TouchableOpacity></>}
             </View>
           </View>
@@ -1637,10 +1641,6 @@ const baseStyles = StyleSheet.create({
     cursor: 'pointer' as any,
     overflow: 'visible',
   },
-  webLogoImage: {
-    width: 97.2,
-    height: 64.8,
-  },
   // Moduł czystego powietrza nad banerem w łagodnym stylu (heroAirBadge)
   // Połączony moduł czystego powietrza i serii aktywności (heroCombinedBadge)
   heroCombinedBadge: {
@@ -1806,11 +1806,6 @@ const baseStyles = StyleSheet.create({
   navLinkTextActive: {
     color: '#102B25',
     fontWeight: '700',
-  },
-  adminPill: {
-    backgroundColor: 'rgba(251, 191, 36, 0.15)',
-    borderWidth: 1,
-    borderColor: '#FBBF24',
   },
   addCtaButton: {
     backgroundColor: '#BEF264',
