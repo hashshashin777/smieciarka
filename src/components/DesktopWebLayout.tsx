@@ -347,19 +347,16 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
             {/* Right Action Menu */}
             <View style={[styles.topNavActions, compact && { gap: 2 }]}>
               {currentUser?.role === 'admin' && (
-                <Pressable
-                  style={(state: any) => [
-                    styles.addCtaButton,
-                    { paddingHorizontal: compact ? 8 : 12 },
-                    (state.hovered || state.pressed) && styles.addCtaButtonHovered,
-                  ]}
+                <TouchableOpacity
+                  style={[linkStyle, styles.adminPill]}
+                  activeOpacity={0.8}
                   onPress={onOpenAdmin}
                   accessibilityRole="button"
                   accessibilityLabel="Panel Administratora"
                 >
-                  <MaterialCommunityIcons name="shield-crown-outline" size={22} color="#102B25" />
-                  <Text style={styles.addCtaButtonText}>Admin</Text>
-                </Pressable>
+                  <MaterialCommunityIcons name="shield-crown-outline" size={21.6} color="#BEF264" />
+                  <Text style={[styles.navLinkText, { color: '#BEF264', fontWeight: '700' }]}>Admin</Text>
+                </TouchableOpacity>
               )}
               {/* Czat */}
               <TouchableOpacity
@@ -433,7 +430,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
               {adminSettings.accountsEnabled&&<>{navWidth >= 940 && <View style={styles.accountDivider} />}
               <TouchableOpacity style={[linkStyle,{paddingVertical:0}]} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
                 {navWidth >= 940 && <Text style={styles.navLinkText}>Moje konto</Text>}
-                <AccountAvatar size={logoHeight} name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} desktop color="#FFFFFF" />
+                <AccountAvatar name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} desktop color="#FFFFFF" />
               </TouchableOpacity></>}
             </View>
           </View>
@@ -1819,6 +1816,10 @@ const baseStyles = StyleSheet.create({
   navLinkTextActive: {
     color: '#102B25',
     fontWeight: '700',
+  },
+  adminPill: {
+    backgroundColor: 'rgba(190, 242, 100, 0.15)',
+    borderColor: '#BEF264',
   },
   addCtaButton: {
     backgroundColor: '#BEF264',
