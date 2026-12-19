@@ -36,6 +36,7 @@ export interface PostItem {
   createdAt: string;
   expiresAt?: string;
   status: 'active' | 'taken' | 'expired' | 'archived';
+  extensionCount?:number;
   stillThereVotes: number; // głosy "Jeszcze stoi!"
   takenVotes: number; // głosy "Zabrane!"
   authorName?: string;

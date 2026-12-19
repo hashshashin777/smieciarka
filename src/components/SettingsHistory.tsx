@@ -11,7 +11,7 @@ import type { Restore } from './PlatformControls';
 import React, { useState } from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { supabase } from '../services/supabase';
-import { isConfig, type GlobalSettings, type Field } from '../utils/globalSettings';
+import { defaults, isConfig, type GlobalSettings, type Field } from '../utils/globalSettings';
 import { differences } from '../utils/adminSettings';
 
 type Entry = {
@@ -45,7 +45,8 @@ export function SettingsHistory({
     setNote('');
     try {
       if (!supabase) throw Error();
-      const { data, error } = await supabase.rpc('listing_settings_history', { before_revision: before });
+      const { data:rowsFromServer, error } = await supabase.rpc('listing_settings_history', { before_revision: before });
+      const data=Array.isArray(rowsFromServer)?rowsFromServer.map(e=>({...e,previous:{...defaults,...e.previous},current_values:{...defaults,...e.current_values}})):null;
       if (
         error ||
         !Array.isArray(data) ||

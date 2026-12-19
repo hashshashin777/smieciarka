@@ -24,17 +24,24 @@ import { SettingLabel } from './SettingLabel';
 export type Restore = { device: Device; value: Options; revision: number };
 export function PlatformControls({
   config,
+  section,
   restore,
   onClear,
   blocked,
 }: {
   config: ConfigPanel;
+  section?: string;
   restore: Restore | null;
   onClear: () => void;
   blocked: boolean;
 }) {
   const [device, select] = useState<Device>(
-    restore?.device ?? (Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web'),
+    restore?.device ??
+      (section === 'versions'
+        ? 'android'
+        : Platform.OS === 'ios' || Platform.OS === 'android'
+          ? Platform.OS
+          : 'web'),
   );
   const original = getOptions(config.platforms, device);
   const [draft, set] = useState(restore);
@@ -64,136 +71,160 @@ export function PlatformControls({
     return <Text style={s.text}>Ustawienia platform wymagają aktualizacji serwera.</Text>;
   return (
     <View style={s.box}>
-      <Text style={s.title}>Funkcje i komunikaty</Text>
+      <Text style={s.title}>
+        {section === 'versions'
+          ? 'Wersje aplikacji'
+          : section === 'messages'
+            ? 'Komunikaty systemowe'
+            : section === 'features'
+              ? 'Przełączniki funkcji'
+              : 'Funkcje i komunikaty'}
+      </Text>
       {label(
         'Platforma',
         'Zapis dotyczy wszystkich użytkowników wybranej wersji aplikacji. WWW obejmuje również przeglądarkę w telefonie.',
       )}
       <View style={s.row}>
-        {(Object.keys(devices) as Device[]).map((d) => (
-          <TouchableOpacity
-            key={d}
-            accessibilityRole="button"
-            accessibilityState={{ selected: device === d }}
-            disabled={!!draft || busy}
-            style={[s.chip, d === device && s.selected]}
-            onPress={() => {
-              select(d);
-              feedback('');
-            }}
-          >
-            <Text style={s.label}>{devices[d]}</Text>
-          </TouchableOpacity>
-        ))}
+        {(Object.keys(devices) as Device[])
+          .filter((d) => section !== 'versions' || d !== 'web')
+          .map((d) => (
+            <TouchableOpacity
+              key={d}
+              accessibilityRole="button"
+              accessibilityState={{ selected: device === d }}
+              disabled={!!draft || busy}
+              style={[s.chip, d === device && s.selected]}
+              onPress={() => {
+                select(d);
+                feedback('');
+              }}
+            >
+              <Text style={s.label}>{devices[d]}</Text>
+            </TouchableOpacity>
+          ))}
       </View>
-      {(Object.keys(toggles) as (keyof typeof toggles)[]).map((k) => (
-        <View key={k} style={s.row}>
-          <View style={{ flex: 1 }}>{label(toggles[k][0], toggles[k][1])}</View>
-          <Switch
-            accessibilityLabel={toggles[k][0]}
-            value={current[k]}
-            disabled={locked}
-            onValueChange={(v) => update({ [k]: v })}
-          />
-        </View>
-      ))}
-      {label(
-        labels.welcomeText,
-        'Krótka wiadomość wyświetlana przy otwarciu aplikacji. Po zamknięciu znika do kolejnego uruchomienia. Zostaw puste pole, aby ją wyłączyć.',
-      )}
-      <TextInput
-        accessibilityLabel={labels.welcomeText}
-        multiline
-        style={s.input}
-        maxLength={180}
-        value={current.welcomeText}
-        editable={!locked}
-        onChangeText={(welcomeText) => update({ welcomeText })}
-      />
-      {label(labels.bannerText, 'Wpisz do 240 znaków. Tekst będzie publiczny. Nie wpisuj danych prywatnych.')}
-      <TextInput
-        accessibilityLabel={labels.bannerText}
-        multiline
-        style={s.input}
-        maxLength={240}
-        value={current.bannerText}
-        editable={!locked}
-        onChangeText={(bannerText) => update({ bannerText })}
-      />
-      {label(
-        labels.tone,
-        'Wybierz słowo przed treścią. Rodzaj podpowiada też kolor, który możesz zmienić poniżej.',
-      )}
-      <View style={s.row}>
-        {(Object.keys(tones) as Options['tone'][]).map((tone) => (
-          <TouchableOpacity
-            key={tone}
-            accessibilityRole="button"
-            accessibilityState={{ selected: current.tone === tone }}
-            disabled={locked}
-            style={[s.chip, current.tone === tone && s.selected]}
-            onPress={() => update({ tone })}
-          >
-            <Text style={s.label}>{tones[tone]}</Text>
-          </TouchableOpacity>
+      {(Object.keys(toggles) as (keyof typeof toggles)[])
+        .filter(
+          (k) =>
+            !section ||
+            (section !== 'versions' &&
+              ['bannerEnabled', 'beta', 'persistent'].includes(k) === (section === 'messages')),
+        )
+        .map((k) => (
+          <View key={k} style={s.row}>
+            <View style={{ flex: 1 }}>{label(toggles[k][0], toggles[k][1])}</View>
+            <Switch
+              accessibilityLabel={toggles[k][0]}
+              value={current[k]}
+              disabled={locked}
+              onValueChange={(v) => update({ [k]: v })}
+            />
+          </View>
         ))}
-      </View>
-      {label(
-        labels.bannerColor,
-        'Zmień tło paska. Wybierz „Według rodzaju”, aby kolor zależał od rodzaju komunikatu.',
-      )}
-      <View style={s.row}>
-        {(Object.keys(palette) as Options['bannerColor'][]).map((color) => (
-          <TouchableOpacity
-            key={color}
-            accessibilityRole="button"
-            accessibilityState={{ selected: current.bannerColor === color }}
-            disabled={locked}
-            style={[s.chip, current.bannerColor === color && s.selected]}
-            onPress={() => update({ bannerColor: color })}
-          >
-            <Text style={s.label}>{palette[color]}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-      <Text style={[s.preview, { backgroundColor: noticeColor(current) }]}>{noticeText(current)}</Text>
-      {(['start', 'end'] as const).map((k) => (
-        <View key={k}>
+      {(!section || section === 'messages') && (
+        <>
           {label(
-            labels[k],
-            (k === 'start'
-              ? 'Od kiedy pokazywać pasek. Puste pole oznacza od razu.'
-              : 'Kiedy ukryć pasek. Puste pole oznacza bez daty końcowej.') +
-              ' Użyj czasu lokalnego na tym urządzeniu, np. 2027-01-15 09:30.',
+            labels.welcomeText,
+            'Krótka wiadomość wyświetlana przy otwarciu aplikacji. Po zamknięciu znika do kolejnego uruchomienia. Zostaw puste pole, aby ją wyłączyć.',
           )}
           <TextInput
-            accessibilityLabel={labels[k]}
-            placeholder="RRRR-MM-DD GG:MM"
-            placeholderTextColor="#64748B"
+            accessibilityLabel={labels.welcomeText}
+            multiline
             style={s.input}
+            maxLength={180}
+            value={current.welcomeText}
             editable={!locked}
-            value={(k === 'start' ? start : end) ?? formatTime(current[k])}
-            onChangeText={(t) => {
-              (k === 'start' ? from : to)(t);
-              update({ [k]: parseTime(t) });
-            }}
+            onChangeText={(welcomeText) => update({ welcomeText })}
           />
-        </View>
-      ))}
-      {label(
-        labels.maintenanceText,
-        'Wiadomość widoczna zamiast aplikacji po włączeniu przerwy technicznej. Napisz, kiedy planujesz powrót.',
+          {label(
+            labels.bannerText,
+            'Wpisz do 240 znaków. Tekst będzie publiczny. Nie wpisuj danych prywatnych.',
+          )}
+          <TextInput
+            accessibilityLabel={labels.bannerText}
+            multiline
+            style={s.input}
+            maxLength={240}
+            value={current.bannerText}
+            editable={!locked}
+            onChangeText={(bannerText) => update({ bannerText })}
+          />
+          {label(
+            labels.tone,
+            'Wybierz słowo przed treścią. Rodzaj podpowiada też kolor, który możesz zmienić poniżej.',
+          )}
+          <View style={s.row}>
+            {(Object.keys(tones) as Options['tone'][]).map((tone) => (
+              <TouchableOpacity
+                key={tone}
+                accessibilityRole="button"
+                accessibilityState={{ selected: current.tone === tone }}
+                disabled={locked}
+                style={[s.chip, current.tone === tone && s.selected]}
+                onPress={() => update({ tone })}
+              >
+                <Text style={s.label}>{tones[tone]}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          {label(
+            labels.bannerColor,
+            'Zmień tło paska. Wybierz „Według rodzaju”, aby kolor zależał od rodzaju komunikatu.',
+          )}
+          <View style={s.row}>
+            {(Object.keys(palette) as Options['bannerColor'][]).map((color) => (
+              <TouchableOpacity
+                key={color}
+                accessibilityRole="button"
+                accessibilityState={{ selected: current.bannerColor === color }}
+                disabled={locked}
+                style={[s.chip, current.bannerColor === color && s.selected]}
+                onPress={() => update({ bannerColor: color })}
+              >
+                <Text style={s.label}>{palette[color]}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={[s.preview, { backgroundColor: noticeColor(current) }]}>{noticeText(current)}</Text>
+          {(['start', 'end'] as const).map((k) => (
+            <View key={k}>
+              {label(
+                labels[k],
+                (k === 'start'
+                  ? 'Od kiedy pokazywać pasek. Puste pole oznacza od razu.'
+                  : 'Kiedy ukryć pasek. Puste pole oznacza bez daty końcowej.') +
+                  ' Użyj czasu lokalnego na tym urządzeniu, np. 2027-01-15 09:30.',
+              )}
+              <TextInput
+                accessibilityLabel={labels[k]}
+                placeholder="RRRR-MM-DD GG:MM"
+                placeholderTextColor="#64748B"
+                style={s.input}
+                editable={!locked}
+                value={(k === 'start' ? start : end) ?? formatTime(current[k])}
+                onChangeText={(t) => {
+                  (k === 'start' ? from : to)(t);
+                  update({ [k]: parseTime(t) });
+                }}
+              />
+            </View>
+          ))}
+          {label(
+            labels.maintenanceText,
+            'Wiadomość widoczna zamiast aplikacji po włączeniu przerwy technicznej. Napisz, kiedy planujesz powrót.',
+          )}
+          <TextInput
+            accessibilityLabel={labels.maintenanceText}
+            multiline
+            style={s.input}
+            maxLength={240}
+            value={current.maintenanceText}
+            editable={!locked}
+            onChangeText={(maintenanceText) => update({ maintenanceText })}
+          />
+        </>
       )}
-      <TextInput
-        accessibilityLabel={labels.maintenanceText}
-        multiline
-        style={s.input}
-        maxLength={240}
-        value={current.maintenanceText}
-        editable={!locked}
-        onChangeText={(maintenanceText) => update({ maintenanceText })}
-      />
-      {device !== 'web' && (
+      {(!section || section === 'versions') && device !== 'web' && (
         <>
           <Text style={s.title}>Aktualizacje · {devices[device]}</Text>
           {(['minimumVersion', 'suggestedVersion', 'storeUrl'] as const).map((k) => (

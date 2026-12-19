@@ -2,6 +2,15 @@ import type { PostItem } from '../types';
 import { calculateDistance } from './helpers';
 
 export const defaults = {
+maxExtensions: 3,
+restoreDays: 7,
+photoCount: 5,
+photoMB: 5,
+titleLimit: 80,
+descriptionLimit: 1000,
+postGapSeconds: 60,
+streetPhoto: 1,
+giveawayPhoto: 1,
   "autoExpireHours": 12,
   "autoExpireOddamDays": 30,
   "extensionHours": 2,
@@ -27,6 +36,15 @@ export const defaults = {
 export type GlobalSettings = typeof defaults;
 export type Field = keyof GlobalSettings;
 export const fields: {key: Field; min: number; max: number; label: string; unit: string}[] = [
+{"key":"maxExtensions","min":0,"max":10,"label":"Liczba przedłużeń","unit":"razy"},
+{"key":"restoreDays","min":1,"max":90,"label":"Czas na przywrócenie","unit":"dni"},
+{"key":"photoCount","min":1,"max":15,"label":"Zdjęcia w ogłoszeniu","unit":"szt."},
+{"key":"photoMB","min":1,"max":5,"label":"Rozmiar jednego zdjęcia","unit":"MB"},
+{"key":"titleLimit","min":30,"max":150,"label":"Długość tytułu","unit":"zn."},
+{"key":"descriptionLimit","min":100,"max":5000,"label":"Długość opisu","unit":"zn."},
+{"key":"postGapSeconds","min":0,"max":600,"label":"Odstęp między publikacjami","unit":"s"},
+{"key":"streetPhoto","min":0,"max":1,"label":"Wymagaj zdjęcia Wystawki","unit":""},
+{"key":"giveawayPhoto","min":0,"max":1,"label":"Wymagaj zdjęcia Oddam","unit":""},
   { key: 'autoExpireHours', min: 1, max: 72, label: 'Ważność Wystawki', unit: 'h' },
   { key: 'autoExpireOddamDays', min: 1, max: 60, label: 'Ważność Oddam', unit: 'dni' },
   { key: 'extensionHours', min: 1, max: 24, label: 'Przedłużenie', unit: 'h' },

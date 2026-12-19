@@ -1,6 +1,15 @@
 import { fields, isConfig, type Field, type GlobalSettings } from './globalSettings';
 
 export const help: Record<Field, string> = {
+maxExtensions: "Ile razy można wydłużyć jedną ofertę przed jej wygaśnięciem. Zero wyłącza przedłużanie. Po przywróceniu licznik zaczyna się od nowa.",
+restoreDays: "Przez ile dni po terminie można ponownie pokazać wygasłe ogłoszenie. Później trzeba dodać nowe.",
+photoCount: "Ile zdjęć można dołączyć do nowej oferty. Pierwsze będzie widoczne na liście. Istniejące zdjęcia pozostają bez zmian.",
+photoMB: "Największy dozwolony rozmiar pojedynczego zdjęcia po przygotowaniu przez aplikację. Magazyn testowy przyjmuje do 5 MB.",
+titleLimit: "Maksymalna liczba znaków w tytule dodawanego ogłoszenia, razem ze spacjami.",
+descriptionLimit: "Ile znaków ze spacjami można wpisać w opisie nowego ogłoszenia. Nie skraca wcześniejszych opisów.",
+postGapSeconds: "Ile sekund trzeba poczekać przed dodaniem następnej oferty. Dla gości liczymy odstęp na urządzeniu, dla zalogowanych na koncie. Zero wyłącza przerwę.",
+streetPhoto: "Po włączeniu nie można dodać znaleziska bez zdjęcia. Po wyłączeniu nadal można je dołączyć.",
+giveawayPhoto: "Po włączeniu osoba oddająca rzecz musi dołączyć zdjęcie. Nie wpływa na Wystawki.",
   autoExpireHours:
     'Jak długo nowa Wystawka będzie widoczna od publikacji. Po tym czasie wygasa. Nie zmienia terminów już dodanych ogłoszeń.',
   autoExpireOddamDays:
@@ -55,6 +64,7 @@ export function parseSettings(raw: string): GlobalSettings | null {
 export const differences = (a: GlobalSettings, b: GlobalSettings) =>
   fields.filter(({ key }) => a[key] !== b[key]);
 export const sections: Partial<Record<Field, string>> = {
+maxExtensions: 'Ogłoszenia',
   autoExpireHours: 'Ważność i przypomnienia',
   guestDaily: 'Limity ogłoszeń',
   voteThreshold: 'Moderacja',

@@ -35,7 +35,7 @@ import { AdminModerationTab } from './AdminModerationTab';
 import { AdminBannerManager } from './AdminBannerManager';
 import { AdminAuditTab } from './AdminAuditTab';
 
-type AdminTab = 'accounts' | 'stats' | 'moderation' | 'notices' | 'audit' | 'settings';
+type AdminTab = 'stats' | 'listings' | 'times' | 'accounts' | 'limits' | 'map' | 'moderation' | 'safety' | 'chat' | 'alerts' | 'messages' | 'ads' | 'notices' | 'features' | 'versions' | 'history' | 'audit' | 'settings';
 
 interface AdminPanelModalProps {
   config: ConfigPanel;
@@ -72,11 +72,23 @@ interface AdminPanelModalProps {
 }
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }[] = [
-  { id: 'stats', label: 'Statystyki', icon: 'chart-box-outline' },
-  { id: 'moderation', label: 'Moderacja treści', icon: 'shield-check-outline' },
+  { id: 'stats', label: 'Przegląd', icon: 'chart-box-outline' },
+  { id: 'listings', label: 'Ogłoszenia', icon: 'clipboard-text-outline' },
+  { id: 'times', label: 'Czas i ważność', icon: 'clock-outline' },
   { id: 'accounts', label: 'Konta', icon: 'account-lock-outline' },
-  { id: 'notices', label: 'Banery i komunikaty', icon: 'bullhorn-outline' },
-  { id: 'audit', label: 'Audyt', icon: 'history' },
+  { id: 'limits', label: 'Użytkownicy i goście', icon: 'account-group-outline' },
+  { id: 'map', label: 'Mapa i lokalizacja', icon: 'map-outline' },
+  { id: 'moderation', label: 'Moderacja treści', icon: 'shield-check-outline' },
+  { id: 'safety', label: 'Limity moderacji', icon: 'shield-outline' },
+  { id: 'chat', label: 'Czat', icon: 'chat-outline' },
+  { id: 'alerts', label: 'Powiadomienia', icon: 'bell-outline' },
+  { id: 'messages', label: 'Komunikaty systemowe', icon: 'bullhorn-outline' },
+  { id: 'ads', label: 'Reklamy', icon: 'image-outline' },
+  { id: 'notices', label: 'Grafiki i tablica', icon: 'view-dashboard-outline' },
+  { id: 'features', label: 'Przełączniki funkcji', icon: 'tune' },
+  { id: 'versions', label: 'Wersje aplikacji', icon: 'cellphone' },
+  { id: 'history', label: 'Historia zmian', icon: 'history' },
+  { id: 'audit', label: 'Audyt', icon: 'clipboard-list-outline' },
   { id: 'settings', label: 'System', icon: 'cog-outline' },
 ];
 
@@ -422,6 +434,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
               >
+                {!(activeTab==='stats'||activeTab==='accounts'||activeTab==='notices'||activeTab==='moderation'||activeTab==='audit'||activeTab==='settings')&&<AdminTimeControls config={config} section={activeTab} />}
                 {/* 1. STATYSTYKI (ADM-01, ADM-07, ADM-08, ADM-10) */}
                 {activeTab === 'stats' && (
                   <View>
@@ -718,10 +731,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     <Text style={styles.sectionTitle}>Odczyt statystyk z Supabase</Text>
                     <Text style={styles.switchSub}>{metricsError || lastRefreshedAt}</Text>
 
-                    <Text style={styles.sectionTitle}>Moduły i funkcje aplikacji</Text>
-                    <View style={styles.cardBox}>
-                      <AdminTimeControls config={config} />
-                    </View>
+
 
                     <Text style={styles.sectionTitle}>Narzędzia serwisowe</Text>
                     <View style={styles.cardBox}>

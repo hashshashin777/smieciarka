@@ -1236,6 +1236,8 @@ export default function App() {
     if (!currentUser) {
       const owned = await StorageCache.getGuestItemTokens();
       const mine = allItems.filter(it => !it.userId && (owned[it.id] || it.editToken));
+      const last=Math.max(0,...mine.map(it=>Date.parse(it.createdAt)||0),Number(await AsyncStorage.getItem('lastGuestPost:'+process.env.EXPO_PUBLIC_SUPABASE_URL))||0);
+      if(Date.now()-last<config.settings.postGapSeconds*1000){Alert.alert('Odczekaj przed publikacją','Odstęp między ogłoszeniami: '+config.settings.postGapSeconds+' s.');return false;}
       if (guestLimitReached(mine, Date.now(), config.settings)) {
         Alert.alert('Limit ogłoszeń gościa', 'Osiągnięto dzienny limit publikacji lub aktywnych ofert.');
         return false;
@@ -1276,6 +1278,7 @@ export default function App() {
       StorageCache.saveCachedItems(next);
       return next;
     });
+    if(!currentUser)void AsyncStorage.setItem('lastGuestPost:'+process.env.EXPO_PUBLIC_SUPABASE_URL,String(Date.now())).catch(()=>{});
     setSelectedMapItem(itemToSave);
     setDetailItem(itemToSave);
     StorageCache.recordPostCreated()
@@ -2007,7 +2010,7 @@ export default function App() {
         {!isDesktopWeb && (
           <View style={styles.mobileAccountNav}>
             {config.editable && (
-              <TouchableOpacity style={styles.mobileAccountButton} accessibilityRole="button" accessibilityLabel="Parametry globalne" onPress={() => showConfig(true)}>
+              <TouchableOpacity style={styles.mobileAccountButton} accessibilityRole="button" accessibilityLabel="Parametry globalne" onPress={() => currentUser?.role==='admin'?setIsAdminModalVisible(true):showConfig(true)}>
                 <MaterialCommunityIcons name="tune" size={24} color="#059669" />
               </TouchableOpacity>
             )}
@@ -2047,7 +2050,7 @@ export default function App() {
         )}
         {isDesktopWeb ? (
           <DesktopWebLayout options={options}
-            onOpenConfig={config.editable ? () => showConfig(true) : undefined}
+            onOpenConfig={config.editable ? () => currentUser?.role==='admin'?setIsAdminModalVisible(true):showConfig(true) : undefined}
             items={items.filter((i) => isItemActive(i) && !isAuthorBlocked(i.authorName))}
             boardPosts={boardPosts.filter((p) => !isAuthorBlocked(p.authorName))}
             savedItemIds={savedItemIds}

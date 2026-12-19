@@ -1,6 +1,6 @@
 import { PlatformControls, type Restore } from './PlatformControls';
 import React, { useState } from 'react';
-import { StyleSheet, TextInput, Text, TouchableOpacity, View } from 'react-native';
+import { Switch, StyleSheet, TextInput, Text, TouchableOpacity, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { defaults, type Field } from '../utils/globalSettings';
 import type { ConfigPanel } from '../hooks/useGlobalSettings';
@@ -8,7 +8,18 @@ import type { ConfigPanel } from '../hooks/useGlobalSettings';
 import { SettingsHistory } from './SettingsHistory';
 import { help, groups, differences, parseSettings, resetGroup } from '../utils/adminSettings';
 
-export function AdminTimeControls({ config }: { config: ConfigPanel }) {
+const sections: Record<string, string> = {
+  listings: 'Ogłoszenia',
+  times: 'Ważność i przypomnienia',
+  availability: 'Dostępność przedmiotów',
+  limits: 'Limity ogłoszeń',
+  map: 'Mapa',
+  safety: 'Moderacja',
+  chat: 'Czat',
+  alerts: 'Alerty radaru',
+  ads: 'Banery',
+};
+export function AdminTimeControls({ config, section }: { config: ConfigPanel; section?: string }) {
   const { settings, revision, editable, online } = config;
   const [draft, setDraft] = useState<{ values: typeof settings; version: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,7 +34,9 @@ export function AdminTimeControls({ config }: { config: ConfigPanel }) {
   const [raw, setRaw] = useState('');
   const [feedback, setFeedback] = useState('');
   const needle = query.trim().toLocaleLowerCase('pl');
+  const numeric = !section || !!sections[section];
   const matches = groups
+    .filter((g) => !section || g.name === sections[section])
     .map((group) => ({
       ...group,
       visible: group.items.filter((f) =>
@@ -58,98 +71,117 @@ export function AdminTimeControls({ config }: { config: ConfigPanel }) {
               ? 'Nowsza wersja na serwerze. Cofnij zmiany i sprawdź wartości.'
               : 'WWW, Android i iOS · aktualizacja w ciągu minuty przy aktywnym połączeniu. Zapisane terminy pozostają bez zmian.'}
       </Text>
-      <TextInput
-        accessibilityLabel="Szukaj parametru"
-        placeholder="Szukaj parametru lub sekcji"
-        placeholderTextColor="#64748B"
-        style={styles.input}
-        value={query}
-        onChangeText={setQuery}
-      />
-      {!matches.length && <Text style={styles.note}>Brak pasujących parametrów.</Text>}
-      {matches.map(({ name, items, visible }) => (
-        <View key={name}>
-          <View style={styles.row}>
-            <Text style={styles.title}>{name}</Text>
-            {!locked && !query.trim() && (
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={'Przywróć domyślne: ' + name}
-                onPress={() => replace(resetGroup(values, defaults, items))}
-              >
-                <Text style={styles.link}>Reset sekcji</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-          {visible.map(({ key, label, min, max, unit }) => {
-            const value = values[key];
-            const text = value + ' ' + (unit === 'dni' && value === 1 ? 'dzień' : unit);
-            return (
-              <View key={key} style={styles.group}>
-                <View style={styles.row}>
-                  <Text style={styles.label}>{label}</Text>
+      {numeric && (
+        <>
+          <TextInput
+            accessibilityLabel="Szukaj parametru"
+            placeholder="Szukaj parametru lub sekcji"
+            placeholderTextColor="#64748B"
+            style={styles.input}
+            value={query}
+            onChangeText={setQuery}
+          />
+          {!matches.length && <Text style={styles.note}>Brak pasujących parametrów.</Text>}
+          {matches.map(({ name, items, visible }) => (
+            <View key={name}>
+              <View style={styles.row}>
+                <Text style={styles.title}>{name}</Text>
+                {!locked && !query.trim() && (
                   <TouchableOpacity
                     accessibilityRole="button"
-                    accessibilityLabel={'Informacja: ' + label}
-                    accessibilityState={{ expanded: info === key }}
-                    style={styles.info}
-                    onPress={() => setInfo(info === key ? null : key)}
+                    accessibilityLabel={'Przywróć domyślne: ' + name}
+                    onPress={() => replace(resetGroup(values, defaults, items))}
                   >
-                    <Text style={styles.icon}>i</Text>
+                    <Text style={styles.link}>Reset sekcji</Text>
                   </TouchableOpacity>
-                  <Text style={styles.value}>{text}</Text>
-                </View>
-                {info === key && (
-                  <View style={styles.bubble}>
-                    <Text accessibilityLiveRegion="polite" style={styles.explain}>
-                      {help[key]}
-                    </Text>
-                  </View>
                 )}
-                <View style={styles.row}>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel={'Zmniejsz: ' + label}
-                    style={styles.step}
-                    disabled={locked || value <= min}
-                    onPress={() => change(key, value - 1)}
-                  >
-                    <Text style={styles.symbol}>−</Text>
-                  </TouchableOpacity>
-                  <Slider
-                    style={styles.track}
-                    disabled={locked}
-                    minimumValue={min}
-                    maximumValue={max}
-                    step={1}
-                    value={value}
-                    onValueChange={(n) => change(key, n)}
-                    accessibilityLabel={label}
-                    accessibilityValue={{ min, max, now: value, text }}
-                    minimumTrackTintColor="#047857"
-                    maximumTrackTintColor="#CBD5E1"
-                    thumbTintColor="#047857"
-                  />
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel={'Zwiększ: ' + label}
-                    style={styles.step}
-                    disabled={locked || value >= max}
-                    onPress={() => change(key, value + 1)}
-                  >
-                    <Text style={styles.symbol}>+</Text>
-                  </TouchableOpacity>
-                </View>
-                <Text style={styles.note}>
-                  {value !== defaults[key] ? 'Inne niż domyślne · ' : ''}Zakres {min}–{max} {unit} · standard{' '}
-                  {defaults[key]} {unit}
-                </Text>
               </View>
-            );
-          })}
-        </View>
-      ))}
-      {editable && online && (
+              {visible.map(({ key, label, min, max, unit }) => {
+                const value = values[key];
+                const text = !unit
+                  ? value
+                    ? 'Tak'
+                    : 'Nie'
+                  : value + ' ' + (unit === 'dni' && value === 1 ? 'dzień' : unit);
+                return (
+                  <View key={key} style={styles.group}>
+                    <View style={styles.row}>
+                      <Text style={styles.label}>{label}</Text>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel={'Informacja: ' + label}
+                        accessibilityState={{ expanded: info === key }}
+                        style={styles.info}
+                        onPress={() => setInfo(info === key ? null : key)}
+                      >
+                        <Text style={styles.icon}>i</Text>
+                      </TouchableOpacity>
+                      <Text style={styles.value}>{text}</Text>
+                    </View>
+                    {info === key && (
+                      <View style={styles.bubble}>
+                        <Text accessibilityLiveRegion="polite" style={styles.explain}>
+                          {help[key]}
+                        </Text>
+                      </View>
+                    )}
+                    {!unit ? (
+                      <Switch
+                        accessibilityLabel={label}
+                        disabled={locked}
+                        value={!!value}
+                        onValueChange={(v) => change(key, Number(v))}
+                      />
+                    ) : (
+                      <>
+                        <View style={styles.row}>
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={'Zmniejsz: ' + label}
+                            style={styles.step}
+                            disabled={locked || value <= min}
+                            onPress={() => change(key, value - 1)}
+                          >
+                            <Text style={styles.symbol}>−</Text>
+                          </TouchableOpacity>
+                          <Slider
+                            style={styles.track}
+                            disabled={locked}
+                            minimumValue={min}
+                            maximumValue={max}
+                            step={1}
+                            value={value}
+                            onValueChange={(n) => change(key, n)}
+                            accessibilityLabel={label}
+                            accessibilityValue={{ min, max, now: value, text }}
+                            minimumTrackTintColor="#047857"
+                            maximumTrackTintColor="#CBD5E1"
+                            thumbTintColor="#047857"
+                          />
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={'Zwiększ: ' + label}
+                            style={styles.step}
+                            disabled={locked || value >= max}
+                            onPress={() => change(key, value + 1)}
+                          >
+                            <Text style={styles.symbol}>+</Text>
+                          </TouchableOpacity>
+                        </View>
+                        <Text style={styles.note}>
+                          {value !== defaults[key] ? 'Inne niż domyślne · ' : ''}Zakres {min}–{max} {unit} ·
+                          standard {defaults[key]} {unit}
+                        </Text>
+                      </>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </>
+      )}
+      {(!section || section === 'history') && editable && online && (
         <SettingsHistory
           key={revision}
           platforms={config.platforms}
@@ -159,14 +191,17 @@ export function AdminTimeControls({ config }: { config: ConfigPanel }) {
           locked={locked}
         />
       )}
-      <PlatformControls
-        key={restorePlatform ? JSON.stringify(restorePlatform) : 'normal'}
-        config={config}
-        restore={restorePlatform}
-        onClear={() => setRestorePlatform(null)}
-        blocked={changed || busy}
-      />
-      {editable && (
+      {(!section || !!restorePlatform || ['features', 'messages', 'versions'].includes(section)) && (
+        <PlatformControls
+          section={restorePlatform ? undefined : section}
+          key={restorePlatform ? JSON.stringify(restorePlatform) : 'normal'}
+          config={config}
+          restore={restorePlatform}
+          onClear={() => setRestorePlatform(null)}
+          blocked={changed || busy}
+        />
+      )}
+      {(!section || section === 'history') && editable && (
         <View>
           <TouchableOpacity accessibilityRole="button" onPress={() => setTransfer(!transfer)}>
             <Text style={styles.link}>
@@ -233,39 +268,59 @@ export function AdminTimeControls({ config }: { config: ConfigPanel }) {
           {feedback}
         </Text>
       )}
-      <TouchableOpacity
-        accessibilityRole="button"
-        disabled={locked || !changed}
-        style={[styles.save, (locked || !changed) && styles.inactive]}
-        onPress={async () => {
-          setBusy(true);
-          try {
-            if (await config.save(values, revision)) {
-              setDraft(null);
-              setFeedback('Zapis potwierdzony przez serwer.');
-            } else setFeedback('Nie potwierdzono zapisu. Sprawdź połączenie i wersję ustawień.');
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Text style={styles.white}>{changed ? 'Zapisz dla wszystkich' : 'Brak zmian do zapisania'}</Text>
-      </TouchableOpacity>
-      <View style={styles.row}>
-        <TouchableOpacity
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={() => {
-            setDraft(null);
-            setFeedback('');
-          }}
-        >
-          <Text style={styles.link}>Cofnij zmiany</Text>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" disabled={locked} onPress={() => replace(defaults)}>
-          <Text style={styles.link}>Przywróć domyślne</Text>
-        </TouchableOpacity>
-      </View>
+      {(numeric || changed) && (
+        <>
+          <TouchableOpacity
+            accessibilityRole="button"
+            disabled={locked || !changed}
+            style={[styles.save, (locked || !changed) && styles.inactive]}
+            onPress={async () => {
+              setBusy(true);
+              try {
+                if (await config.save(values, revision)) {
+                  setDraft(null);
+                  setFeedback('Zapis potwierdzony przez serwer.');
+                } else setFeedback('Nie potwierdzono zapisu. Sprawdź połączenie i wersję ustawień.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Text style={styles.white}>{changed ? 'Zapisz dla wszystkich' : 'Brak zmian do zapisania'}</Text>
+          </TouchableOpacity>
+          <View style={styles.row}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => {
+                setDraft(null);
+                setFeedback('');
+              }}
+            >
+              <Text style={styles.link}>Cofnij zmiany</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={locked}
+              onPress={() =>
+                replace(
+                  section && numeric
+                    ? resetGroup(
+                        values,
+                        defaults,
+                        matches.flatMap((g) => g.items),
+                      )
+                    : defaults,
+                )
+              }
+            >
+              <Text style={styles.link}>
+                {section && numeric ? 'Przywróć domyślne w sekcji' : 'Przywróć domyślne'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </>
+      )}
     </View>
   );
 }

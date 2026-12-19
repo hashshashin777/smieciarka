@@ -150,6 +150,7 @@ export interface CloudItemRow {
   created_at: string;
   expires_at?: string | null;
   status: PostItem['status'];
+  extension_count?:number;
   still_there_votes?: number | null;
   taken_votes?: number | null;
   author_name?: string | null;
@@ -175,6 +176,7 @@ export function mapCloudRowToPostItem(row: CloudItemRow): PostItem {
     createdAt: row.created_at,
     expiresAt: row.expires_at || undefined,
     status: row.status,
+    extensionCount:row.extension_count??0,
     stillThereVotes: row.still_there_votes ?? 0,
     takenVotes: row.taken_votes ?? 0,
     authorName: row.author_name || undefined,
@@ -381,6 +383,8 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
   });
 
   if (error) {
+    if(error.message.includes('post_gap'))return fail('VALIDATION','Odczekaj przed dodaniem następnego ogłoszenia.');
+    if(/photo_required|photo_size|photo_count|listing_text_limit/.test(error.message))return fail('VALIDATION','Sprawdź liczbę i rozmiar zdjęć oraz długość tekstu.');
     if(error.message.includes('publication_paused'))return fail('VALIDATION','Publikowanie tych ogłoszeń jest chwilowo wstrzymane.');
     if (error.message.includes('listing_daily_limit') || error.message.includes('listing_active_limit')) {
       return fail('VALIDATION', 'Osiągnięto limit dzienny lub aktywnych ogłoszeń.');
