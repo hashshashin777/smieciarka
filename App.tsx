@@ -440,7 +440,7 @@ export default function App() {
   const applyListingPage = useCallback(async (page: PostItem[], version: number) => {
     const queue = await StorageCache.getPendingSyncQueue();
     if (version !== refreshVersion.current) return;
-    const pending = queue.flatMap(action => action.kind === 'insert_item' ? [action.payload] : []);
+    const pending = queue.flatMap(action => action.kind === 'insert_item' && !action.failed ? [action.payload] : []);
     const next = mergeListingPage(page, pending);
     // An absent ID on a full page may be outside the 100-row window.
     const current = (prev: PostItem | null) =>
@@ -1239,7 +1239,7 @@ export default function App() {
   };
 
   // Handlers
-  const handleAddItem = async (newItem: PostItem): Promise<boolean> => {
+  const handleAddItem = async (newItem: PostItem): Promise<boolean|'review'> => {
     const reason = publicationError(options,newItem.type,!currentUser);
     if(reason){Alert.alert('Publikacja wstrzymana',reason); return false;}
     newItem = {...newItem,authorName: currentUser ? publicName || 'Sąsiad' : 'Gość'};
@@ -1279,6 +1279,10 @@ export default function App() {
           );
         }
       } else {
+        if(currentUser && config.settings.firstReview){
+          const visible = await fetchSingleItemFromCloud(res.data.id);
+          if(!visible.ok || !visible.data) return 'review';
+        }
         itemToSave = res.data;
       }
     }
@@ -1365,7 +1369,7 @@ export default function App() {
     if(reason){Alert.alert('Publikacja wstrzymana',reason);return false;}
     if (isSupabaseConfigured) {
       const res = await BoardRepository.insert(newPost); queuedOffline=!res.ok;
-      if (!res.ok && res.error.code !== 'NETWORK'){Alert.alert('Nie opublikowano',res.error.message);return false;}
+      if (!res.ok && res.error.code !== 'NETWORK'){if(Platform.OS==='web')window.alert(res.error.message);else Alert.alert('Nie opublikowano',res.error.message);return false;}
       if (!res.ok && res.error.code === 'NETWORK') {
         const queued = await StorageCache.enqueueSyncAction({
           id: `sync-board-${Date.now()}-${Math.random()}`,
@@ -1586,6 +1590,7 @@ export default function App() {
         return;
       }
     }
+    void syncFromCloud();
     Alert.alert(
       'Zgłoszenie przyjęte 🛡️',
       'Dziękujemy za dbanie o naszą społeczność! Zgłoszenie zostało zarejestrowane i trafiło do panelu moderacji.'

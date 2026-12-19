@@ -1,3 +1,4 @@
+import { SettingLabel } from './SettingLabel';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../services/supabase';
@@ -17,7 +18,7 @@ type Details = Account & {
   history: Event[]; flags: { title: string; reason: string; source: string; created: string; status: string }[];
 };
 
-const date = (value: string | null) => value ? new Date(value).toLocaleString('pl-PL') : '—';
+const date = (value: string | null) => value === 'infinity' ? 'odwołania' : value ? new Date(value).toLocaleString('pl-PL') : '—';
 
 function Button({ label, press, selected, danger, disabled }: {
   label: string; press: () => void; selected?: boolean; danger?: boolean; disabled?: boolean;
@@ -188,14 +189,16 @@ export function AccountModerationTab({ scrollTop }: { scrollTop: () => void }) {
             {action && <>
               {action === 'restrict' && <>
                 <Text style={s.muted}>Blokuje zmiany ogłoszeń, wpisów, głosy i wysyłanie wiadomości. Użytkownik zachowuje dostęp do odczytu i zgłoszeń.</Text>
-                <View style={s.row}>{[1, 7, 30, 90].map(n =>
-                  <Button key={n} label={n === 1 ? '24 godz.' : n + ' dni'} selected={days === n}
+                <SettingLabel label="Okres ograniczenia" style={s.bold} description="Po wybranym czasie konto odzyska możliwość publikacji. Opcję bezterminową może cofnąć tylko moderator." />
+                <View style={s.row}>{[1, 7, 30, 90, 0].map(n =>
+                  <Button key={n} label={n === 0 ? 'Bezterminowo' : n === 1 ? '24 godz.' : n + ' dni'} selected={days === n}
                     disabled={confirm || busy} press={() => setDays(n)} />)}</View>
               </>}
               <Text style={s.muted}>{action === 'note' ? 'Widoczne wyłącznie dla moderatorów kont.' : 'Użytkownik zobaczy ten powód w aplikacji.'}</Text>
+              <SettingLabel label="Uzasadnienie" style={s.bold} description="Wpisz powód decyzji. Notatka zostaje w panelu, a pozostałe uzasadnienia są widoczne też dla właściciela konta."/>
               <TextInput multiline editable={!confirm && !busy} style={[s.input, s.reason]} maxLength={500}
                 value={reason} onChangeText={setReason} placeholder="Wpisz uzasadnienie (5–500 znaków)" accessibilityLabel="Uzasadnienie" />
-              {confirm && <Text style={s.bold}>{actions[action]}{action === 'restrict' ? ' na ' + days + ' dni' : ''} · {detail.email || detail.id}</Text>}
+              {confirm && <Text style={s.bold}>{actions[action]}{action === 'restrict' ? days ? ' na ' + days + ' dni' : ' bezterminowo' : ''} · {detail.email || detail.id}</Text>}
               <View style={s.row}>
                 <Button label={confirm ? 'Potwierdź i zapisz' : 'Sprawdź decyzję'} disabled={busy || reason.trim().length < 5}
                   selected danger={confirm && action === 'restrict'} press={() => confirm ? void save() : setConfirm(true)} />

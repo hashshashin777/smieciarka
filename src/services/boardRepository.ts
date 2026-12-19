@@ -86,7 +86,9 @@ export const BoardRepository = {
     ]);
 
     if (error) {
-      if(error.message.includes('publication_paused'))return fail('VALIDATION','Publikowanie na tablicy jest chwilowo wstrzymane.');
+      if(/words_blocked|links_blocked|domain_blocked|spam_blocked/.test(error.message)) return fail('VALIDATION','Usuń niedozwolone linki, zakazane słowa lub wielokrotne powtórzenia.');
+    if(error.message.includes('Account restricted'))return fail('VALIDATION','Konto ma ograniczone publikowanie. Sprawdź powiadomienia.');
+    if(error.message.includes('publication_paused'))return fail('VALIDATION','Publikowanie na tablicy jest chwilowo wstrzymane.');
       return fail('NETWORK', STRINGS_PL.errors.network, error);
     }
 

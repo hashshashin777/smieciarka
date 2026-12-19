@@ -33,7 +33,7 @@ import { detectPiiInText } from '../utils/helpers';
 interface AddItemModalProps {
   visible: boolean;
   onClose: () => void;
-  onAddItem: (newItem: PostItem) => boolean | void | Promise<boolean | void>;
+  onAddItem: (newItem: PostItem) => boolean | void | Promise<boolean | void | 'review'>;
   userCoords?: { latitude: number; longitude: number } | null;
   autoExpireHours?: number;
   autoExpireOddamDays?: number;
@@ -355,6 +355,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       }
       resetForm();
       onClose();
+      if(okResult==='review'){
+        const note='Oferta została zapisana. Jeśli wymaga sprawdzenia, pojawi się po decyzji moderatora.';
+        if(Platform.OS==='web')window.alert(note);else Alert.alert('Zapisano',note);
+        return;
+      }
       Alert.alert('Brawo! 🚀', 'Twoje ogłoszenie zostało opublikowane i pojawiło się na mapie!');
     } catch {
       Alert.alert('Błąd publikacji', 'Nie udało się zapisać ogłoszenia. Spróbuj ponownie.');

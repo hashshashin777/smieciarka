@@ -1,3 +1,4 @@
+import { ReviewControls } from './ReviewControls';
 import { SettingLabel } from './SettingLabel';
 import type { ConfigPanel } from '../hooks/useGlobalSettings';
 import React, { useEffect, useRef, useState } from 'react';
@@ -80,7 +81,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialComm
   { id: 'limits', label: 'Użytkownicy i goście', icon: 'account-group-outline' },
   { id: 'map', label: 'Mapa i lokalizacja', icon: 'map-outline' },
   { id: 'moderation', label: 'Moderacja treści', icon: 'shield-check-outline' },
-  { id: 'safety', label: 'Limity moderacji', icon: 'shield-outline' },
+  { id: 'safety', label: 'Zasady moderacji', icon: 'shield-outline' },
   { id: 'chat', label: 'Czat', icon: 'chat-outline' },
   { id: 'alerts', label: 'Powiadomienia', icon: 'bell-outline' },
   { id: 'messages', label: 'Komunikaty systemowe', icon: 'bullhorn-outline' },
@@ -436,6 +437,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 keyboardShouldPersistTaps="handled"
               >
                 {!(activeTab==='stats'||activeTab==='accounts'||activeTab==='notices'||activeTab==='moderation'||activeTab==='audit'||activeTab==='settings')&&<AdminTimeControls config={config} section={activeTab} />}
+                {activeTab === 'safety' && config.editable && <ReviewControls />}
+                {activeTab === 'moderation' && config.editable && <ReviewControls queue onChange={()=>void onSyncCloud()} />}
                 {/* 1. STATYSTYKI (ADM-01, ADM-07, ADM-08, ADM-10) */}
                 {activeTab === 'stats' && (
                   <View>
