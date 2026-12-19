@@ -1,3 +1,4 @@
+import {AvailabilityBadge} from './AvailabilityBadge';
 import { useSettings } from '../hooks/useGlobalSettings';
 import { listingExpiryMs } from '../utils/listingExpiry';
 import {useThemeStyles} from '../hooks/useThemeStyles';
@@ -339,6 +340,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
             </View>
 
             <Text style={styles.title}>{item.title}</Text>
+            <AvailabilityBadge item={item}/>
 
             {/* Licznik czasu ważności dla "Oddam za darmo" */}
             {!isWystawka && (
@@ -483,7 +485,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   </Text>
                 </View>
                 <Text style={styles.statusBoxDesc}>
-                  Potwierdź, jeśli przedmiot nadal jest na miejscu.
+                  Potwierdź w odległości do {globalConfig.confirmMeters} m. Sprawdzimy GPS i wyślemy tylko odległość.
                 </Text>
                 <View style={styles.voteRow}>
                   <TouchableOpacity

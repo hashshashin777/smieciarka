@@ -2,6 +2,13 @@ import type { PostItem } from '../types';
 import { calculateDistance } from './helpers';
 
 export const defaults = {
+confirmAfterHours: 4,
+confirmMeters: 200,
+confirmValidHours: 2,
+voteAgeHours: 24,
+guestVotes: 0,
+hideUnconfirmed: 0,
+highlightConfirmed: 1,
 maxExtensions: 3,
 restoreDays: 7,
 photoCount: 5,
@@ -36,6 +43,13 @@ giveawayPhoto: 1,
 export type GlobalSettings = typeof defaults;
 export type Field = keyof GlobalSettings;
 export const fields: {key: Field; min: number; max: number; label: string; unit: string}[] = [
+{"key":"confirmAfterHours","min":1,"max":24,"label":"Poproś o potwierdzenie po","unit":"h"},
+{"key":"confirmMeters","min":50,"max":1000,"label":"Odległość potwierdzenia","unit":"m"},
+{"key":"confirmValidHours","min":1,"max":12,"label":"Ważność potwierdzenia","unit":"h"},
+{"key":"voteAgeHours","min":0,"max":168,"label":"Minimalny wiek konta","unit":"h"},
+{"key":"guestVotes","min":0,"max":1,"label":"Głosowanie gości","unit":""},
+{"key":"hideUnconfirmed","min":0,"max":1,"label":"Ukrywaj niepotwierdzone","unit":""},
+{"key":"highlightConfirmed","min":0,"max":1,"label":"Wyróżniaj potwierdzone","unit":""},
 {"key":"maxExtensions","min":0,"max":10,"label":"Liczba przedłużeń","unit":"razy"},
 {"key":"restoreDays","min":1,"max":90,"label":"Czas na przywrócenie","unit":"dni"},
 {"key":"photoCount","min":1,"max":15,"label":"Zdjęcia w ogłoszeniu","unit":"szt."},

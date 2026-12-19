@@ -35,7 +35,7 @@ import { AdminModerationTab } from './AdminModerationTab';
 import { AdminBannerManager } from './AdminBannerManager';
 import { AdminAuditTab } from './AdminAuditTab';
 
-type AdminTab = 'stats' | 'listings' | 'times' | 'accounts' | 'limits' | 'map' | 'moderation' | 'safety' | 'chat' | 'alerts' | 'messages' | 'ads' | 'notices' | 'features' | 'versions' | 'history' | 'audit' | 'settings';
+type AdminTab = 'stats' | 'listings' | 'times' | 'availability' | 'accounts' | 'limits' | 'map' | 'moderation' | 'safety' | 'chat' | 'alerts' | 'messages' | 'ads' | 'notices' | 'features' | 'versions' | 'history' | 'audit' | 'settings';
 
 interface AdminPanelModalProps {
   config: ConfigPanel;
@@ -75,6 +75,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialComm
   { id: 'stats', label: 'Przegląd', icon: 'chart-box-outline' },
   { id: 'listings', label: 'Ogłoszenia', icon: 'clipboard-text-outline' },
   { id: 'times', label: 'Czas i ważność', icon: 'clock-outline' },
+  { id: 'availability', label: 'Dostępność przedmiotów', icon: 'check-circle-outline' },
   { id: 'accounts', label: 'Konta', icon: 'account-lock-outline' },
   { id: 'limits', label: 'Użytkownicy i goście', icon: 'account-group-outline' },
   { id: 'map', label: 'Mapa i lokalizacja', icon: 'map-outline' },

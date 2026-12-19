@@ -1,3 +1,4 @@
+import {AvailabilityBadge} from './AvailabilityBadge';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
 import {
@@ -814,6 +815,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
                 <Text style={styles.recentItemTitle} numberOfLines={1}>
                   {item.title}
                 </Text>
+                <AvailabilityBadge item={item}/>
                 <Text style={styles.recentItemSub} numberOfLines={1}>
                   {item.location.address || 'Sprawdź odległość'}
                   {distance ? ` • ${distance.formatted}` : ''}

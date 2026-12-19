@@ -1,3 +1,7 @@
+import { AvailabilityTime } from './src/components/AvailabilityBadge';
+import {listingExpiryMs} from './src/utils/listingExpiry';
+import {availability,distanceInMeters} from './src/utils/availability';
+import {renewalProblem} from './src/utils/listingRules';
 import {nativeApplicationVersion} from 'expo-application';
 import {UpdateNotice} from './src/components/UpdateNotice';
 import {entryMode,allowedView,publicationError,getOptions,activeNotice,noticeColor,noticeText,updateStatus} from './src/utils/platformSettings';
@@ -560,6 +564,8 @@ export default function App() {
       return;
     }
     const action = renewalFor(item, Date.now(), adminSettings);
+    const issue=renewalProblem(action,item.extensionCount??0,listingExpiryMs(item,adminSettings.autoExpireHours,adminSettings.autoExpireOddamDays),Date.now(),adminSettings);
+    if(issue){if(Platform.OS==='web')window.alert(issue);else Alert.alert('Termin ogłoszenia',issue);return;}
     if (reminderExpiry && action !== 'extend') {
       Alert.alert('Ogłoszenie wygasło', 'Otwórz szczegóły, aby zdecydować o przywróceniu.');
       return;
@@ -1121,7 +1127,7 @@ export default function App() {
   };
 
   const isItemVisible = (item: PostItem): boolean =>
-    isItemActive(item) && !isAuthorBlocked(item.authorName);
+    isItemActive(item) && !isAuthorBlocked(item.authorName) && !availability(item,config.settings,nowTimestamp).hidden;
 
   // Filter items (status + blocked authors + type + search query + TTL + distance)
   const filteredItems = items.filter((item) => {
@@ -1288,47 +1294,57 @@ export default function App() {
   };
 
   const handleVote = async (itemId: string, kind: 'vote_taken' | 'vote_still_there') => {
-    if(paused){Alert.alert('Tylko do odczytu','Głosowanie jest wstrzymane.');return;}
+    const notify=(title:string,body='')=>{if(Platform.OS==='web')window.alert([title,body].filter(Boolean).join('\n'));else Alert.alert(title,body)};
+    if(!currentUser&&!config.settings.guestVotes){notify('Zaloguj się, aby zagłosować.');return;}
+    if(paused){notify('Tylko do odczytu','Głosowanie jest wstrzymane.');return;}
     if (pendingChanges.current.has(itemId)) return;
     pendingChanges.current.add(itemId);
     try {
       const voterKey = await StorageCache.getVoterKey();
-      const vote = kind === 'vote_taken' ? voteTakenInCloud : voteStillThereInCloud;
-      const result = await vote(itemId, voterKey);
+      let distance:number|undefined;
+      const target=itemsRef.current.find(x=>x.id===itemId);
+      if(kind==='vote_still_there'&&target?.type==='wystawka'){
+        const {status}=await Location.requestForegroundPermissionsAsync();
+        if(status!=='granted'){notify('Włącz lokalizację, aby potwierdzić obecność przedmiotu.');return;}
+        const fix=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.High});
+        distance=distanceInMeters(fix.coords,target.location);
+        if(!Number.isFinite(distance)||distance>config.settings.confirmMeters){notify('Podejdź bliżej przedmiotu','Potwierdzenie jest możliwe w promieniu '+config.settings.confirmMeters+' m.');return;}
+      }
+      const result=kind==='vote_taken'?await voteTakenInCloud(itemId,voterKey):await voteStillThereInCloud(itemId,voterKey,distance);
       if (!result.ok) {
-        if (result.error.code === 'NETWORK') {
+        if (result.error.code === 'NETWORK' && kind==='vote_taken') {
           const queued = await StorageCache.enqueueSyncAction({
             id: `sync-${kind}-${Date.now()}`, kind, itemId, createdAt: new Date().toISOString(),
           });
           if (!queued) {
-            Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
+            notify('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
             return;
           }
-          Alert.alert('Głos oczekuje na synchronizację', 'Status zmieni się po potwierdzeniu przez serwer.');
+          notify('Głos oczekuje na synchronizację', 'Status zmieni się po potwierdzeniu przez serwer.');
         } else {
-          Alert.alert('Nie potwierdzono głosu', result.error.message);
+          notify('Nie potwierdzono głosu', result.error.message);
         }
         return;
       }
 
       const response = await fetchSingleItemFromCloud(itemId);
       if (!response.ok || !response.data) {
-        Alert.alert('Głos przyjęty', 'Nie udało się odświeżyć statusu. Odśwież listę.');
+        notify('Głos przyjęty', 'Nie udało się odświeżyć statusu. Odśwież listę.');
         return;
       }
       const updated = response.data;
       applyServerItem(updated);
       if (updated.status === 'taken') {
-        Alert.alert('Ogłoszenie oznaczone jako zabrane');
+        notify('Ogłoszenie oznaczone jako zabrane');
       } else if (kind === 'vote_taken') {
-        Alert.alert('Głos przyjęty', `Potwierdzenia zabrania: ${updated.takenVotes}/${adminSettings.voteThreshold}`);
+        notify('Głos przyjęty', `Potwierdzenia zabrania: ${updated.takenVotes}/${adminSettings.voteThreshold}`);
       } else {
-        Alert.alert('Głos przyjęty', updated.expiresAt
+        notify('Potwierdzono dostępność', updated.expiresAt
           ? `Termin na serwerze: ${new Date(updated.expiresAt).toLocaleString('pl-PL')}`
           : 'Odświeżono status ogłoszenia.');
       }
     } catch {
-      Alert.alert('Sprawdź połączenie', 'Nie udało się potwierdzić aktualnego statusu.');
+      notify('Nie udało się potwierdzić statusu','Sprawdź połączenie i dostęp do lokalizacji.');
     } finally {
       pendingChanges.current.delete(itemId);
     }
@@ -1830,6 +1846,8 @@ export default function App() {
 
   if (!fontsLoaded && !fontError) return null;
 
+  const dueItems=items.filter(i=>isItemActive(i)&&availability(i,config.settings,nowTimestamp).due&&
+    ((!!currentUser&&i.userId===currentUser.id)||!!i.editToken||savedItemIds.includes(i.id)));
   const expiringOddamItems = items.filter((item) => {
     if (item.type !== 'oddam' || item.status === 'taken' || item.status === 'archived') return false;
     const isOwned = Boolean(
@@ -1846,7 +1864,7 @@ export default function App() {
     )
   );
   const unreadNotificationsCount =
-    visibleNotifications.filter((notification) => !notification.read).length + expiringOddamItems.length;
+    visibleNotifications.filter((notification) => !notification.read).length + expiringOddamItems.length+dueItems.length;
 
   const openNotificationsModal = () => {
     setNotificationsVisible(true);
@@ -1877,7 +1895,7 @@ export default function App() {
     </View>{authDialog}<PasswordRecoveryModal/><EmailConfirmationNotice/>
   </SafeAreaView></SafeAreaProvider>;
   return (
-    <SafeAreaProvider><GlobalSettingsContext.Provider value={config.settings}><DarkMode.Provider value={dark}>
+    <SafeAreaProvider><AvailabilityTime.Provider value={nowTimestamp}><GlobalSettingsContext.Provider value={config.settings}><DarkMode.Provider value={dark}>
       <EmailConfirmationNotice />
       <PasswordRecoveryModal />
       <AccountContext.Provider value={{
@@ -1919,6 +1937,10 @@ export default function App() {
                   </View>
 
                   <ScrollView style={{ maxHeight: 300 }}>
+                    {dueItems.map(item=><TouchableOpacity key={'confirm-'+item.id} accessibilityRole="button" style={styles.notifCard} onPress={()=>{close();setDetailItem(item)}}>
+                      <Text style={styles.notifCardTitle}>Czy „{item.title}” nadal stoi?</Text>
+                      <Text style={styles.notifCardBody}>Otwórz ogłoszenie i potwierdź na miejscu. Wymagana odległość do {config.settings.confirmMeters} m.</Text>
+                    </TouchableOpacity>)}
                     {expiringOddamItems.map((item) => {
                       const expired = item.expiresAt
                         ? new Date(item.expiresAt).getTime() <= Date.now()
@@ -1986,7 +2008,7 @@ export default function App() {
                         </View>
                       ))}
 
-                    {expiringOddamItems.length === 0 &&
+                    {dueItems.length===0&&expiringOddamItems.length === 0 &&
                       visibleNotifications.length === 0 &&
                       !items.some((item) => savedItemIds.includes(item.id) && !isItemActive(item)) && (
                         <Text style={{ color: '#64748B', paddingVertical: 12 }}>
@@ -2051,7 +2073,7 @@ export default function App() {
         {isDesktopWeb ? (
           <DesktopWebLayout options={options}
             onOpenConfig={config.editable ? () => currentUser?.role==='admin'?setIsAdminModalVisible(true):showConfig(true) : undefined}
-            items={items.filter((i) => isItemActive(i) && !isAuthorBlocked(i.authorName))}
+            items={items.filter(isItemVisible)}
             boardPosts={boardPosts.filter((p) => !isAuthorBlocked(p.authorName))}
             savedItemIds={savedItemIds}
             savedBoardPostIds={savedBoardPostIds}
@@ -2651,7 +2673,7 @@ export default function App() {
           selectedCity={selectedCity}
           onSelectCity={handleSelectCity}
           gpsCityName={gpsCityName}
-          items={items.filter((i) => isItemActive(i) && !isAuthorBlocked(i.authorName))}
+          items={items.filter(isItemVisible)}
         />
 
         {/* Modal Logowania / Rejestracji */}
@@ -2745,7 +2767,7 @@ export default function App() {
         </Modal>
         </SafeAreaView>
       </View>
-    </DarkMode.Provider></GlobalSettingsContext.Provider></SafeAreaProvider>
+    </DarkMode.Provider></GlobalSettingsContext.Provider></AvailabilityTime.Provider></SafeAreaProvider>
   );
 }
 

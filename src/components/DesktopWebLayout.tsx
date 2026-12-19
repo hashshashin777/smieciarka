@@ -1,3 +1,4 @@
+import {AvailabilityBadge} from './AvailabilityBadge';
 import {allowedView,type Options} from '../utils/platformSettings';
 import { mapListings, type GlobalSettings } from '../utils/globalSettings';
 import { ListingsMenu } from './ListingsMenu';
@@ -1204,6 +1205,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                             <Text style={styles.mapSidebarItemTitle} numberOfLines={1}>
                               {item.title}
                             </Text>
+<AvailabilityBadge item={item}/>
                             <Text style={styles.mapSidebarItemAddress} numberOfLines={1}>
                               📍 {item.location.address || cityLabel}
                             </Text>
@@ -1336,6 +1338,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                           <Text style={styles.cardTitle} numberOfLines={2}>
                             {item.title}
                           </Text>
+<AvailabilityBadge item={item}/>
 
                           {/* Etykieta ceny i odległość */}
                           <View style={styles.cardPriceRow}>

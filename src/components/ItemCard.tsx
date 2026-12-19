@@ -1,3 +1,4 @@
+import {AvailabilityBadge} from './AvailabilityBadge';
 import { useSettings } from '../hooks/useGlobalSettings';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
@@ -111,6 +112,7 @@ const ItemCardComponent: React.FC<ItemCardProps> = ({
           </Text>
         </View>
 
+        <AvailabilityBadge item={item}/>
         <Text style={styles.description} numberOfLines={2}>
           {item.description}
         </Text>

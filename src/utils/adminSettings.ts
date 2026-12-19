@@ -1,6 +1,13 @@
 import { fields, isConfig, type Field, type GlobalSettings } from './globalSettings';
 
 export const help: Record<Field, string> = {
+confirmAfterHours: "Po tym czasie od publikacji lub ostatniego potwierdzenia karta Wystawki poprosi osobę w pobliżu o sprawdzenie, czy przedmiot wciąż tam jest.",
+confirmMeters: "Jak blisko Wystawki trzeba być, aby wybrać „Jeszcze stoi”. Aplikacja sprawdzi bieżącą pozycję dopiero przy potwierdzaniu.",
+confirmValidHours: "Jak długo od ostatniego głosu „Jeszcze stoi” uznajemy informację o dostępności za aktualną. Nie zmienia daty wygaśnięcia ogłoszenia.",
+voteAgeHours: "Ile godzin od założenia konta trzeba odczekać przed głosowaniem. Zero pozwala głosować od razu.",
+guestVotes: "Pozwala osobom bez konta zgłaszać zabranie i potwierdzać dostępność. Wyłączenie wymaga zalogowania.",
+hideUnconfirmed: "Ukrywa Wystawkę na mapie i listach po czasie na potwierdzenie, jeśli brak świeżego głosu. Pozostaje dostępna przez bezpośredni link. Nie usuwa oferty.",
+highlightConfirmed: "Pokazuje zielone oznaczenie przy Wystawkach z aktualnym potwierdzeniem. Nie zmienia ich terminu ani liczby głosów.",
 maxExtensions: "Ile razy można wydłużyć jedną ofertę przed jej wygaśnięciem. Zero wyłącza przedłużanie. Po przywróceniu licznik zaczyna się od nowa.",
 restoreDays: "Przez ile dni po terminie można ponownie pokazać wygasłe ogłoszenie. Później trzeba dodać nowe.",
 photoCount: "Ile zdjęć można dołączyć do nowej oferty. Pierwsze będzie widoczne na liście. Istniejące zdjęcia pozostają bez zmian.",
@@ -65,6 +72,7 @@ export const differences = (a: GlobalSettings, b: GlobalSettings) =>
   fields.filter(({ key }) => a[key] !== b[key]);
 export const sections: Partial<Record<Field, string>> = {
 maxExtensions: 'Ogłoszenia',
+confirmAfterHours: 'Dostępność przedmiotów',
   autoExpireHours: 'Ważność i przypomnienia',
   guestDaily: 'Limity ogłoszeń',
   voteThreshold: 'Moderacja',

@@ -150,6 +150,7 @@ export interface CloudItemRow {
   created_at: string;
   expires_at?: string | null;
   status: PostItem['status'];
+  confirmed_at?:string|null;
   extension_count?:number;
   still_there_votes?: number | null;
   taken_votes?: number | null;
@@ -176,6 +177,7 @@ export function mapCloudRowToPostItem(row: CloudItemRow): PostItem {
     createdAt: row.created_at,
     expiresAt: row.expires_at || undefined,
     status: row.status,
+    confirmedAt:row.confirmed_at??undefined,
     extensionCount:row.extension_count??0,
     stillThereVotes: row.still_there_votes ?? 0,
     takenVotes: row.taken_votes ?? 0,
@@ -405,21 +407,25 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
   });
 }
 
-async function submitItemVote(itemId: string, voterKey: string, vote: 'taken' | 'still_there'): Promise<AppResult<void>> {
+async function submitItemVote(itemId: string, voterKey: string, vote: 'taken' | 'still_there',distance?:number): Promise<AppResult<void>> {
   if (!supabase) return fail('NOT_CONFIGURED', 'Brak konfiguracji Supabase.');
-  const { data, error } = await supabase.rpc('vote_item_status', {
+  const { data, error } = await supabase.rpc('vote_nearby', {
+    p_distance: distance??null,
     p_item_id: itemId,
     p_vote_type: vote,
     p_voter_key: voterKey,
   });
   // An RPC refusal must never turn into a direct write to the counters.
-  if (error) return fail(error.code ? 'VALIDATION' : 'NETWORK', 'Nie potwierdzono głosu.', error);
+  if(error){
+    const reasons:Record<string,string>={vote_login:'Zaloguj się, aby zagłosować.',vote_age:'Konto jest jeszcze za nowe, aby głosować.',vote_distance:'Podejdź bliżej i ponownie potwierdź dostępność.',vote_inactive:'Ogłoszenie nie jest już aktywne.',publication_paused:'Głosowanie zostało wstrzymane.'};
+    return fail(error.code?'VALIDATION':'NETWORK',reasons[error.message]??'Nie potwierdzono głosu.',error);
+  }
   if (!Array.isArray(data) || !data[0]?.status) return fail('VALIDATION', 'Nie potwierdzono głosu.');
   return ok(undefined);
 }
 
-export const voteStillThereInCloud = (itemId: string, voterKey: string) =>
-  submitItemVote(itemId, voterKey, 'still_there');
+export const voteStillThereInCloud = (itemId: string, voterKey: string,distance?:number) =>
+  submitItemVote(itemId, voterKey, 'still_there',distance);
 
 export const voteTakenInCloud = (itemId: string, voterKey: string) =>
   submitItemVote(itemId, voterKey, 'taken');
