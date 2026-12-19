@@ -30,7 +30,7 @@ import {
   NeighborhoodSettings,
 } from '../services/storageCache';
 import { fetchAdminGlobalMetricsInCloud } from '../services/supabase';
-import { BannerSlotId } from '../constants/banners';
+import type { CustomBannerImages } from '../constants/banners';
 import { AccountModerationTab } from './AccountModerationTab';
 import { AdminModerationTab } from './AdminModerationTab';
 import { AdminBannerManager } from './AdminBannerManager';
@@ -62,8 +62,7 @@ interface AdminPanelModalProps {
   onUpdateBoardPost: (updatedPost: BoardPost) => void;
   onDeleteBoardPost: (postId: string) => void;
   onToggleBlockAuthor: (authorName: string) => void;
-  onUpdateBannerImage: (slotId: BannerSlotId, uri: string | string[] | null) => void;
-  onResetAllBanners: () => void;
+  legacyBanners: CustomBannerImages;
   onPublishOfficialNotice: (title: string, content: string) => void;
   onSyncCloud: () => Promise<number>;
   onResetDemoData: () => void;
@@ -119,8 +118,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onUpdateBoardPost,
   onDeleteBoardPost,
   onToggleBlockAuthor,
-  onUpdateBannerImage,
-  onResetAllBanners,
+  legacyBanners,
   onPublishOfficialNotice,
   onSyncCloud,
   onResetDemoData,
@@ -685,8 +683,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       customBanners={adminSettings.customBanners}
                       bannerIntervalSeconds={adminSettings.bannerIntervalSeconds || 4}
                       adsEnabled={adminSettings.adsEnabled}
-                      onUpdateBannerImage={onUpdateBannerImage}
-                      onResetAllBanners={onResetAllBanners}
+                      legacyBanners={legacyBanners}
                     />
 
                     <Text style={styles.sectionTitle}>Opublikuj komunikat na Tablicy</Text>

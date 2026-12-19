@@ -184,12 +184,13 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   );
 
   // Rotacja banerów na stronie głównej (custom lub domyślne, czas wg adminSettings.bannerIntervalSeconds)
-  const [currentBannerIndex, setCurrentBannerIndex] = useState(0);
+  const [bannerCursor, setCurrentBannerIndex] = useState(0);
   const webBanners = useMemo(
     () => resolveBannerImages('web', adminSettings.customBanners),
     [adminSettings.customBanners]
   );
 
+  const currentBannerIndex = bannerCursor % webBanners.length;
   useEffect(() => {
     if (webBanners.length <= 1) return;
 

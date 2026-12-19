@@ -346,12 +346,12 @@ export default function App() {
   const policyRef=useRef(options);
   policyRef.current=options;
   const adminSettings = React.useMemo(() => ({
-    ...localSettings, ...config.settings, ...(config.platforms ? {
+    ...localSettings, ...config.settings, customBanners:config.library.images, ...(config.platforms ? {
       adsEnabled:options.adsEnabled, autoExpireEnabled:options.autoExpireEnabled,
       accountsEnabled:options.accountsEnabled || config.editable,
       bannerEnabled:options.bannerEnabled,bannerText:options.bannerText,
     } : {}),
-  }), [localSettings, config.settings, config.platforms, config.editable, options]);
+  }), [localSettings, config.library.images, config.settings, config.platforms, config.editable, options]);
   const ads = React.useMemo(()=>({
     images:adminSettings.customBanners,
     enabled:(slot:BannerSlotId)=>canAdvertise(slot,adminSettings,config.calendar,nowTimestamp)
@@ -1500,6 +1500,7 @@ export default function App() {
 
   // Handlery Panelu Administratora
   const handleUpdateAdminSettings = (next: AdminSettings) => {
+    next={...next,customBanners:localSettings.customBanners};
     setAdminSettings(next);
     void StorageCache.saveAdminSettings(next).then(saved => {
       if (!saved) Alert.alert('Nie zapisano ustawień', 'Zmiany działają tylko do ponownego uruchomienia aplikacji.');
@@ -1689,35 +1690,6 @@ export default function App() {
     handleUpdateAdminSettings({
       ...adminSettings,
       blockedAuthors: nextBlocked,
-    });
-  };
-
-  const handleAdminUpdateBannerImage = (slotId: BannerSlotId, uri: string | string[] | null) => {
-    const nextBanners = { ...adminSettings.customBanners };
-    if (Array.isArray(uri)) {
-      const valid = uri.filter((u) => typeof u === 'string' && u.trim().length > 0);
-      if (valid.length > 0) {
-        nextBanners[slotId] = valid;
-      } else {
-        delete nextBanners[slotId];
-      }
-    } else if (uri && uri.trim().length > 0) {
-      nextBanners[slotId] = uri.trim();
-    } else {
-      delete nextBanners[slotId];
-    }
-    handleUpdateAdminSettings({
-      ...adminSettings,
-      customBanners: nextBanners,
-    });
-  };
-
-
-
-  const handleAdminResetAllBanners = () => {
-    handleUpdateAdminSettings({
-      ...adminSettings,
-      customBanners: {},
     });
   };
 
@@ -2743,8 +2715,7 @@ export default function App() {
           onUpdateBoardPost={handleAdminUpdateBoardPost}
           onDeleteBoardPost={handleAdminDeleteBoardPost}
           onToggleBlockAuthor={handleAdminToggleBlockAuthor}
-          onUpdateBannerImage={handleAdminUpdateBannerImage}
-          onResetAllBanners={handleAdminResetAllBanners}
+          legacyBanners={localSettings.customBanners}
           onPublishOfficialNotice={handleAdminPublishOfficialNotice}
           onSyncCloud={handleAdminSyncCloud}
           onResetDemoData={handleAdminResetDemoData}

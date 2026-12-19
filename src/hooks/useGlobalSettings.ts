@@ -1,3 +1,4 @@
+import {useBannerLibrary} from './useBannerLibrary';
 import type { Calendar, AdRange } from '../utils/adRules';
 import type { BannerSlotId } from '../constants/banners';
 import { type Device, type Options, type Platforms, validOptions } from '../utils/platformSettings';
@@ -20,6 +21,7 @@ type Snapshot = {
 const cacheKey = 'listing-config-v1:' + (process.env.EXPO_PUBLIC_SUPABASE_URL || 'local');
 
 export function useGlobalSettings(userId?: string) {
+  const library=useBannerLibrary();
   const [snapshot, setSnapshot] = useState<Snapshot>({ settings: defaults, revision: 0, editable: false });
   const [session, setSession] = useState<{ id?: string } | null>(null);
   const online = session !== null && session.id === userId;
@@ -134,6 +136,7 @@ export function useGlobalSettings(userId?: string) {
   }
   return {
     ...snapshot,
+    library,
     saveCalendar,
     savePlatform,
     editable: snapshot.editable && online,

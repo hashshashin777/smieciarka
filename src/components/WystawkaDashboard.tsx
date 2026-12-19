@@ -129,8 +129,11 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
 
   // Rotacja banerów na pulpicie mobilnym (co 3 sekundy)
   const homeBanners = React.useMemo(() => resolveBannerImages('home', customBanners), [customBanners]);
-  const [activeBannerIdx, setActiveBannerIdx] = React.useState(0);
-  const [failedBannerIndices, setFailedBannerIndices] = React.useState<Record<number, boolean>>({});
+  const [bannerCursor, setActiveBannerIdx] = React.useState(0);
+  const activeBannerIdx = bannerCursor % homeBanners.length;
+  const currentBanner = homeBanners[activeBannerIdx];
+  const bannerKey = JSON.stringify(currentBanner);
+  const [failedBanner, setFailedBanner] = React.useState<string>();
 
   React.useEffect(() => {
     if (homeBanners.length <= 1) return;
@@ -325,19 +328,10 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
             }
           >
             <Image
-              source={
-                failedBannerIndices[activeBannerIdx % homeBanners.length]
-                  ? resolveBannerSource('home')
-                  : (homeBanners[activeBannerIdx % homeBanners.length] || resolveBannerSource('home', customBanners))
-              }
+              source={failedBanner === bannerKey ? resolveBannerSource('home') : currentBanner}
               style={styles.adBannerImage}
               resizeMode="cover"
-              onError={() => {
-                setFailedBannerIndices((prev) => ({
-                  ...prev,
-                  [activeBannerIdx % homeBanners.length]: true,
-                }));
-              }}
+              onError={() => setFailedBanner(bannerKey)}
             />
             {homeBanners.length > 1 && (
               <View style={styles.bannerDotsContainer}>
@@ -346,7 +340,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
                     key={idx}
                     style={[
                       styles.bannerDot,
-                      idx === (activeBannerIdx % homeBanners.length) && styles.bannerDotActive,
+                      idx === activeBannerIdx && styles.bannerDotActive,
                     ]}
                   />
                 ))}
