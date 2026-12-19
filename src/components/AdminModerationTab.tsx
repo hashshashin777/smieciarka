@@ -57,7 +57,7 @@ export interface AdminModerationTabProps {
   onUpdateItem: (updatedItem: PostItem) => void;
   onResetItemFlags: (itemId: string) => void;
   onRestoreItem: (itemId: string) => void;
-  onArchiveItem: (itemId: string) => void;
+  onArchiveItem: (itemId: string) => Promise<boolean>;
   onDeleteItem: (itemId: string) => void;
   onBulkItemAction: (itemIds: string[], action: 'restore' | 'archive' | 'delete') => void | Promise<string[]>;
   onUpdateBoardPost: (updatedPost: BoardPost) => void;
@@ -229,7 +229,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
       if (isAct) {
         active += 1;
         if (item.takenVotes > 0 || isItemReported) flagged += 1;
-      } else if (item.status === 'taken') {
+      } else if ((item.status === 'taken' || item.status === 'archived')) {
         archived += 1;
       } else {
         expired += 1;
@@ -295,8 +295,8 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
       const isAct = isItemActiveCheck(item);
       if (statusFilter === 'active' && !isAct) return false;
       if (statusFilter === 'flagged' && !(isAct && (item.takenVotes > 0 || Boolean(reportsMap[item.id])))) return false;
-      if (statusFilter === 'expired' && !(!isAct && item.status !== 'taken')) return false;
-      if (statusFilter === 'archived' && !(!isAct && item.status === 'taken')) return false;
+      if (statusFilter === 'expired' && !(!isAct && item.status !== 'taken' && item.status !== 'archived')) return false;
+      if (statusFilter === 'archived' && !(!isAct && (item.status === 'taken' || item.status === 'archived'))) return false;
       if (typeFilter !== 'all' && item.type !== typeFilter) return false;
       if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
 
@@ -394,7 +394,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
   };
 
   // Obsługa akcji zbiorczych (ADM-03)
-  const handleBulkAction = (action: 'restore' | 'archive' | 'delete') => {
+  const handleBulkAction = async (action: 'restore' | 'archive' | 'delete') => {
     if (selectedIds.length === 0) return;
 
     if (action === 'delete') {
@@ -463,16 +463,17 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
     }
 
     // archive
-    onBulkItemAction(selectedIds, action);
+    const confirmed = await onBulkItemAction(selectedIds, action);
+    if (!confirmed?.length) return;
     void recordAdminAuditLogInCloud({
       actorName: currentActorName,
       actorRole: 'moderator',
       action: 'bulk_archive',
       targetType: 'bulk',
       targetId: 'multiple',
-      details: { count: selectedIds.length, ids: selectedIds },
+      details: { count: confirmed.length, ids: confirmed },
     });
-    setSelectedIds([]);
+    setSelectedIds(prev => prev.filter(id => !confirmed.includes(id)));
   };
 
   const handleConfirmDeleteItem = (item: PostItem) => {
@@ -531,6 +532,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
     resolution: 'action_taken' | 'dismissed',
     notes: string
   ) => {
+    if (resolution === 'action_taken' && modCase.targetType === 'item' && !(await onArchiveItem(modCase.targetId))) return;
     const res = await resolveModerationCaseInCloud(
       modCase.targetType,
       modCase.targetId,
@@ -544,9 +546,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
 
     // Aktualizacja w interfejsie
     if (resolution === 'action_taken') {
-      if (modCase.targetType === 'item') {
-        onArchiveItem(modCase.targetId);
-      } else {
+      if (modCase.targetType !== 'item') {
         onDeleteBoardPost(modCase.targetId);
       }
     } else if (resolution === 'dismissed') {
@@ -1353,7 +1353,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                           { color: active ? '#059669' : '#64748B' },
                         ]}
                       >
-                        {active ? 'Aktywne' : item.status === 'taken' ? 'Zabrane' : 'Wygasłe'}
+                        {active ? 'Aktywne' : item.status === 'archived' ? 'Zarchiwizowane' : item.status === 'taken' ? 'Zabrane' : 'Wygasłe'}
                       </Text>
                     </View>
 

@@ -1,6 +1,8 @@
 import type { PostItem } from '../types';
-import { mergeListingPage, renewListing, renewalFor } from '../services/listingLifecycle';
+import { archiveListing, mergeListingPage, renewListing, renewalFor } from '../services/listingLifecycle';
 import { supabase } from '../services/supabase';
+
+jest.mock('../services/storageCache', () => ({ StorageCache: {} }));
 
 jest.mock('../services/supabase', () => ({
   supabase: { from: jest.fn() },
@@ -28,6 +30,18 @@ function server(data: unknown, error: unknown = null) {
 }
 
 describe('confirmed listing changes', () => {
+  it('archives without reporting pickup and rejects a concurrent change', async () => {
+    const q = server({ id: item.id, status: 'archived' });
+    expect((await archiveListing(item, 'archived')).ok).toBe(true);
+    expect(q.update).toHaveBeenCalledWith({ status: 'archived' });
+    expect(q.eq).toHaveBeenCalledWith('taken_votes', 0);
+    expect(q.eq).toHaveBeenCalledWith('expires_at', item.expiresAt);
+    server(null);
+    expect((await archiveListing(item, 'archived')).ok).toBe(false);
+    server({ id: item.id, status: 'taken' });
+    expect((await archiveListing(item, 'archived')).ok).toBe(false);
+  });
+
   it('adds two hours to the previous deadline, without resetting votes', async () => {
     const expires_at = new Date(now + 26 * 3600000).toISOString();
     const q = server({ id: item.id, status: 'active', expires_at });

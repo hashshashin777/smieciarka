@@ -191,6 +191,26 @@ export interface EcoStats {
 
 const MAX_SYNC_QUEUE_SIZE = 100;
 
+type PendingAction = SyncAction & { failed?: boolean };
+
+let queueTail = Promise.resolve();
+async function readQueue(): Promise<PendingAction[]> {
+  const raw = await AsyncStorage.getItem(KEYS.PENDING_SYNC_QUEUE);
+  const queue = raw === null ? [] : JSON.parse(raw);
+  if (!Array.isArray(queue)) throw new Error('Nieprawidłowa kolejka synchronizacji');
+  return queue;
+}
+
+// Serialize only local read/modify/write operations. Network requests never hold this lock.
+function updateQueue(change: (queue: PendingAction[]) => PendingAction[]): Promise<void> {
+  const task = queueTail.then(async () => {
+    const next = change(await readQueue());
+    await AsyncStorage.setItem(KEYS.PENDING_SYNC_QUEUE, JSON.stringify(next));
+  });
+  queueTail = task.catch(() => {});
+  return task;
+}
+
 export const StorageCache = {
   async ensureSchemaVersion(): Promise<void> {
     try {
@@ -322,33 +342,28 @@ export const StorageCache = {
     }
   },
 
-  async getPendingSyncQueue(): Promise<SyncAction[]> {
+  async getPendingSyncQueue(): Promise<PendingAction[]> {
+    await queueTail;
+    return readQueue();
+  },
+
+  async enqueueSyncAction(action: SyncAction): Promise<boolean> {
     try {
-      const raw = await AsyncStorage.getItem(KEYS.PENDING_SYNC_QUEUE);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      await updateQueue(queue => {
+        if (queue.some(entry => entry.id === action.id)) throw new Error('Duplicate action ID');
+        if (queue.length >= MAX_SYNC_QUEUE_SIZE) throw new Error('Queue full');
+        return [...queue, action];
+      });
+      return true;
     } catch {
-      return [];
+      return false;
     }
   },
 
-  async enqueueSyncAction(action: SyncAction): Promise<void> {
-    try {
-      const queue = await StorageCache.getPendingSyncQueue();
-      const next = [...queue, action].slice(-MAX_SYNC_QUEUE_SIZE);
-      await AsyncStorage.setItem(KEYS.PENDING_SYNC_QUEUE, JSON.stringify(next));
-    } catch {
-      // Ignore sync queue write error
-    }
-  },
-
-  async replacePendingSyncQueue(queue: SyncAction[]): Promise<void> {
-    try {
-      await AsyncStorage.setItem(KEYS.PENDING_SYNC_QUEUE, JSON.stringify(queue));
-    } catch {
-      // Ignore sync queue write error
-    }
+  async finishSyncAction(id: string, success: boolean): Promise<void> {
+    await updateQueue(queue => success
+      ? queue.filter(action => action.id !== id)
+      : queue.map(action => action.id === id ? { ...action, failed: true } : action));
   },
 
   async getNeighborhoodSettings(): Promise<NeighborhoodSettings> {

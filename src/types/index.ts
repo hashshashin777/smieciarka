@@ -35,7 +35,7 @@ export interface PostItem {
   location: LocationCoords;
   createdAt: string;
   expiresAt?: string;
-  status: 'active' | 'taken' | 'expired';
+  status: 'active' | 'taken' | 'expired' | 'archived';
   stillThereVotes: number; // głosy "Jeszcze stoi!"
   takenVotes: number; // głosy "Zabrane!"
   authorName?: string;

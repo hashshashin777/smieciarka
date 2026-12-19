@@ -1,4 +1,4 @@
-import { mergeListingPage, renewListing, renewalFor, type Renewal } from './src/services/listingLifecycle';
+import { archiveListing as archiveItemInCloud, mergeListingPage, renewListing, renewalFor, type Renewal } from './src/services/listingLifecycle';
 import { WYSTAWKA_HOURS, ODDAM_DAYS, isListingActive } from './src/utils/listingExpiry';
 import { DarkMode, themed } from './src/hooks/useThemeStyles';
 import { router, Slot } from 'expo-router';
@@ -43,7 +43,6 @@ import {
   BoardPost,
   UserProfile,
   AuthProvider,
-  SyncAction,
 } from './src/types';
 import { INITIAL_ITEMS } from './src/mock/items';
 import { INITIAL_BOARD_POSTS } from './src/mock/boardPosts';
@@ -105,7 +104,6 @@ import {
   insertItemToCloud,
   voteStillThereInCloud,
   voteTakenInCloud,
-  archiveItemInCloud,
   deleteItemFromCloud,
   reportItemInCloud,
   resetItemFlagsInCloud,
@@ -371,43 +369,28 @@ export default function App() {
     itemsRef.current = items;
   }, [items]);
 
+  const flushing = useRef<Promise<void> | null>(null);
   const flushPendingSyncQueue = useCallback(async () => {
     if (!isSupabaseConfigured) return;
-    const queue = await StorageCache.getPendingSyncQueue();
-    if (queue.length === 0) return;
-
-    const voterKey = await StorageCache.getVoterKey();
-    const remaining: SyncAction[] = [];
-
-    for (const action of queue) {
-      let shouldRetryLater = false;
-      try {
-        if (action.kind === 'insert_item') {
-          const res = await insertItemToCloud(action.payload);
-          shouldRetryLater = !res.ok && res.error.code === 'NETWORK';
-        } else if (action.kind === 'vote_still_there') {
-          const res = await voteStillThereInCloud(action.itemId, voterKey);
-          shouldRetryLater = !res.ok && res.error.code === 'NETWORK';
-        } else if (action.kind === 'vote_taken') {
-          const res = await voteTakenInCloud(action.itemId, voterKey);
-          shouldRetryLater = !res.ok && res.error.code === 'NETWORK';
-        } else if (action.kind === 'insert_board_post') {
-          const res = await BoardRepository.insert(action.payload);
-          shouldRetryLater = !res.ok && res.error.code === 'NETWORK';
-        } else if (action.kind === 'toggle_board_like') {
-          const res = await BoardRepository.toggleLike(action.postId, voterKey);
-          shouldRetryLater = !res.ok && res.error.code === 'NETWORK';
-        }
-      } catch {
-        shouldRetryLater = true;
+    if (flushing.current) return flushing.current;
+    const run = async () => {
+      const queue = await StorageCache.getPendingSyncQueue();
+      const batch = queue.filter(action => !action.failed).slice(0, 20);
+      if (!batch.length) return;
+      const voterKey = await StorageCache.getVoterKey();
+      for (const action of batch) {
+        const res = action.kind === 'insert_item' ? await insertItemToCloud(action.payload)
+          : action.kind === 'insert_board_post' ? await BoardRepository.insert(action.payload)
+          : action.kind === 'vote_still_there' ? await voteStillThereInCloud(action.itemId, voterKey)
+          : action.kind === 'vote_taken' ? await voteTakenInCloud(action.itemId, voterKey)
+          : await BoardRepository.toggleLike(action.postId, voterKey);
+        if (!res.ok && res.error.code === 'NETWORK') break;
+        await StorageCache.finishSyncAction(action.id, res.ok);
+        if (!res.ok) Alert.alert('Nie udało się zsynchronizować', 'Odrzucony wpis pozostaje na urządzeniu. Sprawdź dane i uprawnienia.');
       }
-
-      if (shouldRetryLater) {
-        remaining.push(action);
-      }
-    }
-
-    await StorageCache.replacePendingSyncQueue(remaining);
+    };
+    flushing.current = run().finally(() => { flushing.current = null; });
+    return flushing.current;
   }, []);
 
   const refreshVersion = useRef(0);
@@ -431,7 +414,12 @@ export default function App() {
       return;
     }
 
-    await flushPendingSyncQueue();
+    try {
+      await flushPendingSyncQueue();
+    } catch {
+      setCloudLoadError('Nie udało się odczytać lub zapisać kolejki synchronizacji.');
+      return;
+    }
 
     const version = ++refreshVersion.current;
     const [itemsRes, boardRes] = await Promise.all([
@@ -451,6 +439,24 @@ export default function App() {
       StorageCache.saveCachedBoardPosts(boardRes.data);
     }
   }, [applyListingPage, flushPendingSyncQueue]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    const retry = async () => {
+      if (flushing.current || AppState.currentState === 'background') return;
+      try {
+        const queue = await StorageCache.getPendingSyncQueue();
+        if (queue.some(action => !action.failed)) await syncFromCloud();
+      } catch {
+        setCloudLoadError('Synchronizacja oczekuje na ponowienie.');
+      }
+    };
+    const timer = setInterval(retry, 60_000);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void retry();
+    });
+    return () => { clearInterval(timer); subscription.remove(); };
+  }, [syncFromCloud]);
 
   const handleRefreshCloud = useCallback(async () => {
     setIsCloudRefreshing(true);
@@ -508,7 +514,7 @@ export default function App() {
 
   const handleExtendOddam = useCallback(async (itemId: string, reminderExpiry?: string) => {
     const item = itemsRef.current.find((it) => it.id === itemId);
-    if (!item || item.type !== 'oddam' || item.status === 'taken' ||
+    if (!item || item.type !== 'oddam' || item.status === 'taken' || item.status === 'archived' ||
         (reminderExpiry && reminderExpiry !== item.expiresAt)) {
       Alert.alert('Ogłoszenie się zmieniło', 'Otwórz aktualne ogłoszenie i sprawdź jego termin.');
       return;
@@ -1191,12 +1197,16 @@ export default function App() {
           return false;
         }
         if (res.error.code === 'NETWORK') {
-          await StorageCache.enqueueSyncAction({
+          const queued = await StorageCache.enqueueSyncAction({
             id: `sync-item-${Date.now()}`,
             kind: 'insert_item',
             payload: newItem,
             createdAt: new Date().toISOString(),
           });
+          if (!queued) {
+            Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
+            return false;
+          }
           Alert.alert(
             'Zapisano lokalnie 📶',
             'Brak zasięgu – ogłoszenie pojawiło się na Twoim urządzeniu i wyśle się automatycznie po odzyskaniu sieci.'
@@ -1230,9 +1240,13 @@ export default function App() {
       const result = await vote(itemId, voterKey);
       if (!result.ok) {
         if (result.error.code === 'NETWORK') {
-          await StorageCache.enqueueSyncAction({
+          const queued = await StorageCache.enqueueSyncAction({
             id: `sync-${kind}-${Date.now()}`, kind, itemId, createdAt: new Date().toISOString(),
           });
+          if (!queued) {
+            Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
+            return;
+          }
           Alert.alert('Głos oczekuje na synchronizację', 'Status zmieni się po potwierdzeniu przez serwer.');
         } else {
           Alert.alert('Nie potwierdzono głosu', result.error.message);
@@ -1277,12 +1291,16 @@ export default function App() {
     if (isSupabaseConfigured) {
       const res = await BoardRepository.insert(newPost);
       if (!res.ok && res.error.code === 'NETWORK') {
-        await StorageCache.enqueueSyncAction({
-          id: `sync-board-${Date.now()}`,
+        const queued = await StorageCache.enqueueSyncAction({
+          id: `sync-board-${Date.now()}-${Math.random()}`,
           kind: 'insert_board_post',
           payload: newPost,
           createdAt: new Date().toISOString(),
         });
+        if (!queued) {
+          Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
+          return;
+        }
       }
     }
   };
@@ -1318,12 +1336,16 @@ export default function App() {
           return synced;
         });
       } else if (res.error.code === 'NETWORK') {
-        await StorageCache.enqueueSyncAction({
-          id: `sync-like-${Date.now()}`,
+        const queued = await StorageCache.enqueueSyncAction({
+          id: `sync-like-${Date.now()}-${Math.random()}`,
           kind: 'toggle_board_like',
           postId,
           createdAt: new Date().toISOString(),
         });
+        if (!queued) {
+          Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
+          return;
+        }
       }
     }
   };
@@ -1413,22 +1435,40 @@ export default function App() {
 
   const handleAdminRestoreItem = (itemId: string) => restoreListings(new Set([itemId]));
 
-  const handleAdminArchiveItem = (itemId: string) => {
-    setItems((prev) => {
-      const updated = prev.map((it) =>
-        it.id === itemId ? { ...it, status: 'taken' as const } : it
-      );
-      StorageCache.saveCachedItems(updated);
-      return updated;
-    });
-    if (detailItem?.id === itemId) {
-      setDetailItem(null);
+  const archiveListings = async (ids: Set<string>, target: 'archived' | 'taken') => {
+    const confirmed: string[] = [];
+    for (const item of items.filter(it => ids.has(it.id))) {
+      if (pendingChanges.current.has(item.id)) continue;
+      pendingChanges.current.add(item.id);
+      try {
+        const result = await archiveItemInCloud(item, target);
+        if (result.ok) {
+          applyServerItem(result.data);
+          confirmed.push(item.id);
+          setDetailItem(prev => prev?.id === item.id ? null : prev);
+          setSelectedMapItem(prev => prev?.id === item.id ? null : prev);
+          void cancelOddamExpiryReminder(item.id);
+        } else {
+          const fresh = await fetchSingleItemFromCloud(item.id);
+          if (fresh.ok && fresh.data) applyServerItem(fresh.data);
+        }
+      } catch {
+        // Count only confirmed records, including in a partially completed batch.
+      } finally {
+        pendingChanges.current.delete(item.id);
+      }
     }
-    if (selectedMapItem?.id === itemId) {
-      setSelectedMapItem(null);
+    if (confirmed.length !== ids.size) {
+      Alert.alert('Nie potwierdzono wszystkich zmian',
+        `Zapisano ${confirmed.length} z ${ids.size}. Sprawdź aktualny status i uprawnienia.`);
     }
-    archiveItemInCloud(itemId);
+    return confirmed;
   };
+
+  const handleAdminArchiveItem = async (itemId: string) =>
+    (await archiveListings(new Set([itemId]), 'archived')).length === 1;
+
+
 
   const handleAdminDeleteItem = (itemId: string) => {
     setItems((prev) => {
@@ -1516,14 +1556,9 @@ export default function App() {
   ) => {
     const idSet = new Set(itemIds);
     if (action === 'restore') return restoreListings(idSet);
+    if (action === 'archive') return archiveListings(idSet, 'archived');
     setItems((prev) => {
-      const next =
-        action === 'delete'
-          ? prev.filter((it) => !idSet.has(it.id))
-          : prev.map((it) => {
-              if (!idSet.has(it.id)) return it;
-              return { ...it, status: 'taken' as const };
-            });
+      const next = prev.filter(it => !idSet.has(it.id));
       StorageCache.saveCachedItems(next);
       return next;
     });
@@ -1542,8 +1577,7 @@ export default function App() {
     }
 
     for (const id of itemIds) {
-      if (action === 'archive') archiveItemInCloud(id);
-      else deleteItemFromCloud(id);
+      deleteItemFromCloud(id);
     }
   };
 
@@ -1736,7 +1770,7 @@ export default function App() {
   if (!fontsLoaded && !fontError) return null;
 
   const expiringOddamItems = items.filter((item) => {
-    if (item.type !== 'oddam' || item.status === 'taken') return false;
+    if (item.type !== 'oddam' || item.status === 'taken' || item.status === 'archived') return false;
     const isOwned = Boolean(
       currentUser && (item.userId === currentUser.id)
     );
@@ -2503,7 +2537,7 @@ export default function App() {
           onOpenChat={() => handleOpenChat(detailItem)}
           onBlockAuthor={name=>{if(detailItem?.userId)void changeBlock(detailItem.userId,name,true).catch(e=>Alert.alert(e.message));else Alert.alert("Brak konta autora.")}}
           onDeleteItem={handleAdminDeleteItem}
-          onArchiveItem={handleAdminArchiveItem}
+          onArchiveItem={async id => { await archiveListings(new Set([id]), 'taken'); }}
           onExtendOddam={handleExtendOddam}
           onReportItem={handleReportItem}
         />

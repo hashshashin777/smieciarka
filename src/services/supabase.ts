@@ -415,28 +415,6 @@ export const voteStillThereInCloud = (itemId: string, voterKey: string) =>
 export const voteTakenInCloud = (itemId: string, voterKey: string) =>
   submitItemVote(itemId, voterKey, 'taken');
 
-export async function archiveItemInCloud(
-  itemId: string,
-  guestToken?: string | null
-): Promise<AppResult<void>> {
-  if (!supabase) return fail('NOT_CONFIGURED', 'Brak konfiguracji Supabase.');
-
-  const token = guestToken || (await StorageCache.getGuestItemToken(itemId));
-  if (token) {
-    const { data: rpcSuccess, error: rpcError } = await supabase.rpc('archive_guest_item', {
-      p_item_id: itemId,
-      p_token: token,
-    });
-    if (!rpcError && rpcSuccess) {
-      return ok(undefined);
-    }
-  }
-
-  const { error } = await supabase.from('items').update({ status: 'taken' }).eq('id', itemId);
-  if (error) return fail('NETWORK', STRINGS_PL.errors.network, error);
-  return ok(undefined);
-}
-
 export async function deleteItemFromCloud(
   itemId: string,
   guestToken?: string | null

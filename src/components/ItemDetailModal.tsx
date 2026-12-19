@@ -557,7 +557,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   Możesz oznaczyć ten przedmiot jako oddany lub bezpowrotnie usunąć ogłoszenie.
                 </Text>
                 <View style={styles.ownerActionRow}>
-                  {item.type === 'oddam' && item.status !== 'taken' && onExtendOddam && (
+                  {item.type === 'oddam' && item.status !== 'taken' && item.status !== 'archived' && onExtendOddam && (
                     <TouchableOpacity
                       style={styles.ownerArchiveBtn}
                       onPress={() => void onExtendOddam(item.id)}
@@ -581,7 +581,6 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                               text: 'Tak, oznacz jako oddany',
                               onPress: async () => {
                                 await onArchiveItem(item.id);
-                                onClose();
                               },
                             },
                           ]

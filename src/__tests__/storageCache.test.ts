@@ -63,6 +63,24 @@ describe('StorageCache and neighborhood helpers', () => {
     expect(mockStore.get('smieciarka_items_cache_v1')).toContain('keep-me');
   });
 
+  it('serializes offline inserts and acknowledges only the exact action', async () => {
+    const action = (id: string) => ({ id, itemId: 'item', kind: 'vote_taken' as const, createdAt: '2026-01-01' });
+    await Promise.all(['a','b'].map(id => StorageCache.enqueueSyncAction(action(id))));
+    await Promise.all([StorageCache.finishSyncAction('a', true), StorageCache.enqueueSyncAction(action('c'))]);
+    await StorageCache.finishSyncAction('b', false);
+    expect(await StorageCache.getPendingSyncQueue()).toEqual([{ ...action('b'), failed: true }, action('c')]);
+  });
+
+  it('keeps the oldest operation and rejects overflow', async () => {
+    const actions = Array.from({ length: 101 }, (_, i) => ({
+      id: String(i), itemId: 'test', kind: 'vote_taken' as const, createdAt: '2026-01-01',
+    }));
+    const saved = await Promise.all(actions.map(v => StorageCache.enqueueSyncAction(v)));
+    expect(saved.filter(Boolean)).toHaveLength(100);
+    expect(saved[100]).toBe(false);
+    expect(await StorageCache.getPendingSyncQueue()).toEqual(actions.slice(0, 100));
+  });
+
   it('persists saved board IDs, liked board IDs, and sync queue actions', async () => {
     await StorageCache.saveSavedBoardPostIds(['b-1', 'b-2']);
     await StorageCache.saveLikedBoardPostIds(['b-2']);
