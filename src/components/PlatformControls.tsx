@@ -4,7 +4,10 @@ import type { ConfigPanel } from '../hooks/useGlobalSettings';
 import {
   devices,
   tones,
-  colors,
+  palette,
+  noticeColor,
+  noticeText,
+  validStore,
   toggles,
   keys,
   labels,
@@ -52,6 +55,7 @@ export function PlatformControls({
     to(null);
     onClear();
   };
+  const valid = validOptions(current) && validStore(device, current.storeUrl);
   const changes = keys.filter((k) => current[k] !== original[k]);
   const label = (title: string, description: string) => (
     <SettingLabel style={s.label} label={title} description={description} />
@@ -118,7 +122,7 @@ export function PlatformControls({
       />
       {label(
         labels.tone,
-        'Informacja ma niebieskie tło, uwaga pomarańczowe, a pilna wiadomość czerwone. Poniżej zobaczysz podgląd.',
+        'Wybierz słowo przed treścią. Rodzaj podpowiada też kolor, który możesz zmienić poniżej.',
       )}
       <View style={s.row}>
         {(Object.keys(tones) as Options['tone'][]).map((tone) => (
@@ -134,9 +138,25 @@ export function PlatformControls({
           </TouchableOpacity>
         ))}
       </View>
-      <Text style={[s.preview, { backgroundColor: colors[current.tone] }]}>
-        {tones[current.tone]} · {current.bannerText}
-      </Text>
+      {label(
+        labels.bannerColor,
+        'Zmień tło paska. Wybierz „Według rodzaju”, aby kolor zależał od rodzaju komunikatu.',
+      )}
+      <View style={s.row}>
+        {(Object.keys(palette) as Options['bannerColor'][]).map((color) => (
+          <TouchableOpacity
+            key={color}
+            accessibilityRole="button"
+            accessibilityState={{ selected: current.bannerColor === color }}
+            disabled={locked}
+            style={[s.chip, current.bannerColor === color && s.selected]}
+            onPress={() => update({ bannerColor: color })}
+          >
+            <Text style={s.label}>{palette[color]}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <Text style={[s.preview, { backgroundColor: noticeColor(current) }]}>{noticeText(current)}</Text>
       {(['start', 'end'] as const).map((k) => (
         <View key={k}>
           {label(
@@ -160,15 +180,68 @@ export function PlatformControls({
           />
         </View>
       ))}
+      {label(
+        labels.maintenanceText,
+        'Wiadomość widoczna zamiast aplikacji po włączeniu przerwy technicznej. Napisz, kiedy planujesz powrót.',
+      )}
+      <TextInput
+        accessibilityLabel={labels.maintenanceText}
+        multiline
+        style={s.input}
+        maxLength={240}
+        value={current.maintenanceText}
+        editable={!locked}
+        onChangeText={(maintenanceText) => update({ maintenanceText })}
+      />
+      {device !== 'web' && (
+        <>
+          <Text style={s.title}>Aktualizacje · {devices[device]}</Text>
+          {(['minimumVersion', 'suggestedVersion', 'storeUrl'] as const).map((k) => (
+            <View key={k}>
+              {label(
+                labels[k],
+                k === 'minimumVersion'
+                  ? 'Starsza wersja nie otworzy aplikacji bez aktualizacji. Wpisz np. 1.2.0 dopiero po udostępnieniu wydania w sklepie. Puste pole wyłącza wymóg.'
+                  : k === 'suggestedVersion'
+                    ? 'Osoby ze starszą wersją zobaczą propozycję aktualizacji i mogą ją odłożyć. Wpisz np. 1.3.0 lub pozostaw puste.'
+                    : 'Wklej oficjalny link do wydanej Wystawki w sklepie wybranej platformy. Bez linku nie można włączyć aktualizacji.',
+              )}
+              <TextInput
+                accessibilityLabel={labels[k]}
+                style={s.input}
+                value={current[k]}
+                editable={!locked}
+                onChangeText={(v) => update({ [k]: v.trim() })}
+                autoCorrect={false}
+                autoCapitalize="none"
+                placeholderTextColor="#64748B"
+                placeholder={
+                  k === 'storeUrl'
+                    ? device === 'ios'
+                      ? 'https://apps.apple.com/…'
+                      : 'https://play.google.com/…'
+                    : '1.0.0'
+                }
+              />
+            </View>
+          ))}
+        </>
+      )}
       {blocked && <Text style={s.text}>Najpierw zapisz lub cofnij zmiany suwaków.</Text>}
       {stale && (
         <Text style={s.text}>Na serwerze jest nowsza wersja. Cofnij szkic i sprawdź ustawienia.</Text>
       )}
-      {!validOptions(current) ? (
+      {!valid ? (
         <Text style={s.text}>
           {!current.guests && (!current.login || !current.accountsEnabled)
             ? 'Aby wyłączyć tryb gościa, włącz opcje konta i logowanie.'
-            : 'Uzupełnij treść i sprawdź daty. Koniec musi być później niż początek.'}
+            : !current.maintenanceText.trim() || !current.bannerText.trim()
+              ? 'Treść paska i komunikatu o przerwie nie może być pusta.'
+              : !Number.isFinite(current.start) ||
+                  !Number.isFinite(current.end) ||
+                  (current.end !== 0 && current.end <= current.start)
+                ? 'Sprawdź daty. Koniec musi być później niż początek.'
+                : 'Sprawdź adres sklepu i numery wersji (np. 1.2.0). Zalecana wersja nie może być niższa od minimalnej.'}
         </Text>
       ) : (
         changes.map((k) => (
@@ -181,7 +254,7 @@ export function PlatformControls({
         <>
           <TouchableOpacity
             accessibilityRole="button"
-            disabled={locked || !changes.length || !validOptions(current)}
+            disabled={locked || !changes.length || !valid}
             onPress={async () => {
               wait(true);
               try {

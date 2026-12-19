@@ -420,11 +420,11 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 <MaterialCommunityIcons name="plus" size={24} color="#102B25" />
                 <Text style={styles.addCtaButtonText}>Dodaj ogłoszenie</Text>
               </Pressable>
-              <View style={styles.accountDivider} />
+              {adminSettings.accountsEnabled&&<><View style={styles.accountDivider} />
               <TouchableOpacity style={linkStyle} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
                 <Text style={styles.navLinkText}>Moje konto</Text>
                 <AccountAvatar uri={avatarUri} desktop color="#FFFFFF" />
-              </TouchableOpacity>
+              </TouchableOpacity></>}
             </View>
           </View>
         </View>

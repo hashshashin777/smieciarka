@@ -1,4 +1,6 @@
-import {entryMode,allowedView,publicationError,getOptions,activeNotice,colors,tones} from './src/utils/platformSettings';
+import {nativeApplicationVersion} from 'expo-application';
+import {UpdateNotice} from './src/components/UpdateNotice';
+import {entryMode,allowedView,publicationError,getOptions,activeNotice,noticeColor,noticeText,updateStatus} from './src/utils/platformSettings';
 import { AdminTimeControls } from './src/components/AdminTimeControls';
 import { Modal as ConfigModal } from 'react-native';
 import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalSettings';
@@ -322,9 +324,10 @@ export default function App() {
   const [configVisible, showConfig] = useState(false);
   const config = useGlobalSettings(currentUser?.id);
   const device = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
-  const options = getOptions(config.platforms, device);
+  const options = React.useMemo(()=>getOptions(config.platforms, device),[config.platforms,device]);
   const boardPosts=options.board?visiblePosts:[];
   const viewMode=allowedView(requestedView,options,'list');
+  const update=updateStatus(options,device,nativeApplicationVersion);
   const mode=entryMode(options,!!currentUser,config.editable);
   const paused=options.readOnly||options.maintenance;
   const policyRef=useRef(options);
@@ -338,7 +341,7 @@ export default function App() {
   }), [localSettings, config.settings, config.platforms, config.editable, options]);
   const [closedGreeting,closeGreeting]=useState('');
   const [closedNotice, dismissNotice] = useState('');
-  const noticeKey = JSON.stringify([adminSettings.bannerText,options.start,options.end,options.tone,adminSettings.bannerEnabled]);
+  const noticeKey = JSON.stringify([adminSettings.bannerText,options.start,options.end,options.tone,options.beta,options.bannerColor,options.persistent,adminSettings.bannerEnabled]);
   const settingsRef = useRef(config.settings);
   settingsRef.current = config.settings;
   const lastRadar = useRef(0);
@@ -358,10 +361,10 @@ export default function App() {
   const checkAuthAfterSplash = async () => {
     setShowWelcome(false);
     try {
-      if (!adminSettings.accountsEnabled) return;
+      if (!policyRef.current.login || !policyRef.current.accountsEnabled || policyRef.current.maintenance || !policyRef.current.guests) return;
       const profile = await AuthService.getUserProfile();
       const isGuest = await AuthService.isGuestMode();
-      if (!profile && !isGuest) {
+      if (!profile && !isGuest && policyRef.current.login && policyRef.current.guests && !policyRef.current.maintenance) {
         setIsLoginModalVisible(true);
       }
     } catch {
@@ -371,7 +374,7 @@ export default function App() {
 
   const { width: windowWidth } = useWindowDimensions();
   const isDesktopWeb = Platform.OS === 'web' && windowWidth >= 800;
-  const showNotice = closedNotice !== noticeKey && (config.platforms ? activeNotice(options,nowTimestamp) : !(Platform.OS==='web' && windowWidth >= 800) && adminSettings.bannerEnabled);
+  const showNotice = (options.persistent || closedNotice !== noticeKey) && (config.platforms ? activeNotice(options,nowTimestamp) : !(Platform.OS==='web' && windowWidth >= 800) && adminSettings.bannerEnabled);
 
   // Ekran powitalny: 5 sekund z możliwością wcześniejszego zamknięcia
   useEffect(() => {
@@ -1102,6 +1105,7 @@ export default function App() {
   }, [currentUser?.id]);
 
   const openAccount = () => {
+    if(!adminSettings.accountsEnabled){Alert.alert('Opcje konta są wyłączone');return;}
     if (currentUser) router.push('/konto/home');
     else setIsLoginModalVisible(true);
   };
@@ -1859,10 +1863,11 @@ export default function App() {
     onLoginSuccess={handleLoginSuccess}
     onContinueAsGuest={handleContinueAsGuest}
   />;
+  if(update==='required'&&!config.editable)return <SafeAreaProvider><SafeAreaView style={{flex:1,justifyContent:'center',backgroundColor:'#F0FDF4'}}><UpdateNotice options={options} required refresh={config.refresh}/></SafeAreaView></SafeAreaProvider>;
   if(mode!=='normal')return <SafeAreaProvider><SafeAreaView style={{flex:1,justifyContent:'center',padding:24,backgroundColor:'#F0FDF4'}}>
     <View style={{alignSelf:'center',width:'100%',maxWidth:480,padding:24,borderRadius:18,backgroundColor:'white'}}>
       <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:24,color:'#064E3B'}}>{mode==='maintenance'?'Przerwa techniczna':'Zaloguj się do Wystawki'}</Text>
-      <Text style={{color:'#334155',marginVertical:16,fontSize:16}}>{mode==='maintenance'?'Wróć za chwilę. Sprawdzamy dostępność co minutę.':'Przeglądanie bez konta jest teraz wyłączone.'}</Text>
+      <Text style={{color:'#334155',marginVertical:16,fontSize:16}}>{mode==='maintenance'?options.maintenanceText:'Przeglądanie bez konta jest teraz wyłączone.'}</Text>
       {!currentUser&&options.accountsEnabled&&options.login&&<TouchableOpacity accessibilityRole="button" onPress={()=>setIsLoginModalVisible(true)}><Text style={{color:'#047857',fontWeight:'700',paddingVertical:12}}>{mode==='maintenance'?'Logowanie administratora':'Otwórz logowanie'}</Text></TouchableOpacity>}
       {currentUser&&<TouchableOpacity accessibilityRole="button" onPress={()=>void handleSignOut()}><Text style={{color:'#047857',paddingVertical:12}}>Wyloguj się</Text></TouchableOpacity>}
       <TouchableOpacity accessibilityRole="button" onPress={()=>void config.refresh()}><Text style={{color:'#047857',paddingVertical:12}}>Sprawdź ponownie</Text></TouchableOpacity>
@@ -2006,10 +2011,10 @@ export default function App() {
                 <MaterialCommunityIcons name="tune" size={24} color="#059669" />
               </TouchableOpacity>
             )}
-            <TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
+            {adminSettings.accountsEnabled&&<TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
               <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>
               <AccountAvatar uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
-            </TouchableOpacity>
+            </TouchableOpacity>}
             <TouchableOpacity style={styles.mobileAccountButton} onPress={() => setViewMode('saved')} accessibilityRole="button" accessibilityLabel="Zapisane">
               <MaterialCommunityIcons name="heart-outline" size={24} color="#047857" />
             </TouchableOpacity>
@@ -2021,6 +2026,7 @@ export default function App() {
             </TouchableOpacity>
           </View>
         )}
+        {update==='suggested'&&<UpdateNotice options={options} required={false} refresh={config.refresh}/>}
         {paused&&<Text style={{backgroundColor:'#713F12',padding:10,color:'white',textAlign:'center'}}>{options.maintenance?'Trwa przerwa techniczna · widok edytora':'Tylko do odczytu · publikowanie i zmiany są wstrzymane'}</Text>}
         {requestedView!==viewMode&&!isDesktopWeb&&<Text style={{color:'#334155',backgroundColor:'#E2E8F0',padding:8}}>Ta sekcja jest niedostępna. Pokazujemy listę ogłoszeń.</Text>}
         {!!options.welcomeText.trim() && options.welcomeText!==closedGreeting && (
@@ -2032,11 +2038,11 @@ export default function App() {
           </View>
         )}
         {showNotice && (
-          <View style={[styles.orangeBanner,{backgroundColor:colors[options.tone]}]}>
-            <Text style={styles.bannerText}>{tones[options.tone]} · {adminSettings.bannerText}</Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Zamknij komunikat" style={styles.bannerCloseBtn} onPress={()=>dismissNotice(noticeKey)} hitSlop={10}>
+          <View style={[styles.orangeBanner,{backgroundColor:noticeColor(options)}]}>
+            <Text style={styles.bannerText}>{config.platforms?noticeText(options):adminSettings.bannerText}</Text>
+            {!options.persistent&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Zamknij komunikat" style={styles.bannerCloseBtn} onPress={()=>dismissNotice(noticeKey)} hitSlop={10}>
               <MaterialCommunityIcons name="close" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
+            </TouchableOpacity>}
           </View>
         )}
         {isDesktopWeb ? (

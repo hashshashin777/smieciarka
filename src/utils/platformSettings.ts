@@ -3,6 +3,14 @@ export type Device = keyof typeof devices;
 export const tones = { info: 'Informacja', warning: 'Uwaga', urgent: 'Pilne' };
 export const colors = { info: '#075985', warning: '#9A3412', urgent: '#991B1B' };
 export const toggles = {
+  beta: [
+    'Oznaczenie Beta',
+    'Dodaje słowo Beta przed treścią paska. Wyłączenie usuwa oznaczenie, ale nie zmienia ręcznie wpisanego tekstu.',
+  ],
+  persistent: [
+    'Wysoki priorytet',
+    'Pasek pozostanie widoczny bez przycisku zamknięcia aż do końca ustawionego czasu lub wyłączenia go przez administratora.',
+  ],
   registration: [
     'Rejestracja e-mail',
     'Pozwala założyć konto w formularzu tej wersji aplikacji. Po wyłączeniu dotychczasowe konta nadal istnieją.',
@@ -73,6 +81,11 @@ export const toggles = {
   ],
 };
 export type Options = Record<keyof typeof toggles, boolean> & {
+  bannerColor: keyof typeof palette;
+  maintenanceText: string;
+  minimumVersion: string;
+  suggestedVersion: string;
+  storeUrl: string;
   welcomeText: string;
   bannerText: string;
   tone: keyof typeof tones;
@@ -81,6 +94,13 @@ export type Options = Record<keyof typeof toggles, boolean> & {
 };
 export type Platforms = Partial<Record<Device, Options>>;
 export const standard: Options = {
+  beta: true,
+  persistent: false,
+  bannerColor: 'auto',
+  maintenanceText: 'Wróć za chwilę. Sprawdzamy dostępność co minutę.',
+  minimumVersion: '',
+  suggestedVersion: '',
+  storeUrl: '',
   registration: true,
   login: true,
   guests: true,
@@ -108,6 +128,7 @@ export const keys = Object.keys(standard) as (keyof Options)[];
 export function validOptions(x: Options) {
   return (
     !!x &&
+    extraValid(x) &&
     (x.guests || (x.accountsEnabled && x.login)) &&
     typeof x.welcomeText === 'string' &&
     x.welcomeText.length <= 180 &&
@@ -145,7 +166,8 @@ export function describe(k: keyof Options, v: Options) {
   const val = v[k];
   if (typeof val === 'boolean') return val ? 'Włączone' : 'Wyłączone';
   if (typeof val === 'number') return formatTime(val) || 'Bez ograniczeń';
-  return k === 'tone' ? tones[v.tone] : val;
+  if (k === 'bannerColor') return palette[v.bannerColor];
+  return k === 'tone' ? tones[v.tone] : val || 'Brak';
 }
 export function getOptions(p: Platforms | undefined, d: Device) {
   const source = p?.[d];
@@ -153,6 +175,13 @@ export function getOptions(p: Platforms | undefined, d: Device) {
   return x && validOptions(x) ? x : standard;
 }
 export const labels = {
+  beta: toggles.beta[0],
+  persistent: toggles.persistent[0],
+  bannerColor: 'Kolor paska',
+  maintenanceText: 'Komunikat o przerwie',
+  minimumVersion: 'Minimalna wersja',
+  suggestedVersion: 'Zalecana wersja',
+  storeUrl: 'Adres aplikacji w sklepie',
   registration: toggles.registration[0],
   login: toggles.login[0],
   guests: toggles.guests[0],
@@ -199,4 +228,68 @@ export function entryMode(o: Options, member: boolean, editor: boolean) {
   if (o.maintenance) return 'maintenance';
   if (!member && !o.guests) return 'login';
   return 'normal';
+}
+
+export const palette = {
+  auto: 'Według rodzaju',
+  blue: 'Niebieski',
+  orange: 'Pomarańczowy',
+  red: 'Czerwony',
+  green: 'Zielony',
+};
+export function noticeColor(o: Options) {
+  return o.bannerColor === 'auto'
+    ? colors[o.tone]
+    : { blue: '#075985', orange: '#9A3412', red: '#991B1B', green: '#065F46' }[o.bannerColor];
+}
+export function noticeText(o: Options) {
+  const text = o.bannerText === standard.bannerText ? 'Aplikacja jest w trakcie rozwoju.' : o.bannerText;
+  return tones[o.tone] + ' · ' + (o.beta ? 'Beta · ' : '') + text;
+}
+export function compareVersions(a: string, b: string) {
+  const other = b.split('.').map(Number);
+  return (
+    a
+      .split('.')
+      .map((v, i) => Number(v) - other[i])
+      .find((v) => v !== 0) ?? 0
+  );
+}
+const versionPattern = /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/;
+export function validStore(device: Device, url: string) {
+  if (!url) return true;
+  if (device === 'android') return url === 'https://play.google.com/store/apps/details?id=fun.wystawka.app';
+  return (
+    device === 'ios' &&
+    /^https:\/\/apps\.apple\.com\/(?:[a-z]{2}\/)?app\/(?:[a-zA-Z0-9_-]+\/)?id[0-9]{6,15}$/.test(url)
+  );
+}
+function extraValid(o: Options) {
+  return (
+    typeof o.maintenanceText === 'string' &&
+    !!o.maintenanceText.trim() &&
+    o.maintenanceText.length <= 240 &&
+    typeof o.bannerColor === 'string' &&
+    Object.hasOwn(palette, o.bannerColor) &&
+    [o.minimumVersion, o.suggestedVersion].every(
+      (v) => typeof v === 'string' && (!v || versionPattern.test(v)),
+    ) &&
+    typeof o.storeUrl === 'string' &&
+    (!o.storeUrl || validStore('ios', o.storeUrl) || validStore('android', o.storeUrl)) &&
+    (!(o.minimumVersion || o.suggestedVersion) || !!o.storeUrl) &&
+    (!o.minimumVersion || !o.suggestedVersion || compareVersions(o.minimumVersion, o.suggestedVersion) <= 0)
+  );
+}
+export function updateStatus(o: Options, device: Device, version: string | null) {
+  if (
+    device === 'web' ||
+    !version ||
+    !versionPattern.test(version) ||
+    !o.storeUrl ||
+    !validStore(device, o.storeUrl)
+  )
+    return 'none';
+  if (o.minimumVersion && compareVersions(version, o.minimumVersion) < 0) return 'required';
+  if (o.suggestedVersion && compareVersions(version, o.suggestedVersion) < 0) return 'suggested';
+  return 'none';
 }
