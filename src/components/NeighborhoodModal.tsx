@@ -1,3 +1,7 @@
+import { useSettings } from '../hooks/useGlobalSettings';
+import { POLISH_CITIES, normalizePolishText } from '../constants/cities';
+import { phrasesFrom } from '../utils/radar';
+import { SettingLabel } from './SettingLabel';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
 import {
@@ -8,7 +12,7 @@ import {
   TouchableOpacity,
   Switch,
   Alert,
-  ScrollView,
+  ScrollView, TextInput,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -72,6 +76,14 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
   const insets = useSafeAreaInsets();
   const [radius, setRadius] = React.useState(clampNeighborhoodRadius(settings.radiusKm));
   const [scope, setScope] = React.useState<NeighborhoodScope>(getNeighborhoodScope(settings));
+  const cfg=useSettings();
+  const [cities,setCities]=React.useState<string[]>([]);
+  const [query,search]=React.useState('');
+  const [terms,edit]=React.useState('');
+  const [fresh,setFresh]=React.useState(true);
+  const [changes,setChanges]=React.useState(true);
+  const phrases=phrasesFrom(terms);
+  const input={borderWidth:1,borderRadius:10,padding:12,borderColor:'#9CAFB2',backgroundColor:'white',color:'#113C32'};
   const [alerts, setAlerts] = React.useState(settings.alertsEnabled);
   const [alertRadiusKm, setAlertRadiusKm] = React.useState(
     clampAlertRadiusKm(settings.alertRadiusKm ?? settings.radiusKm)
@@ -91,6 +103,10 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
     setRadius(clampNeighborhoodRadius(settings.radiusKm));
     setScope(getNeighborhoodScope(settings));
     setAlerts(settings.alertsEnabled);
+    setCities(settings.radarCities??[]);
+    edit(settings.radarTerms?.join(', ')??'');
+    setFresh(settings.newAlerts!==false);
+    setChanges(settings.changeAlerts!==false);
     setAlertRadiusKm(clampAlertRadiusKm(settings.alertRadiusKm ?? settings.radiusKm));
     setAlertCategories(settings.alertCategories ?? []);
     setChatAlerts(settings.chatAlertsEnabled !== false);
@@ -128,6 +144,7 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
       alertsEnabled: alerts,
       alertRadiusKm,
       alertCategories,
+      radarCities:cities,radarTerms:phrases.slice(0,50),newAlerts:fresh,changeAlerts:changes,
       chatAlertsEnabled: chatAlerts,
       expiryAlertsEnabled: expiryAlerts,
       label: getNeighborhoodLabel({
@@ -139,6 +156,7 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
     };
     const displayValue = getNeighborhoodDisplayValue(nextSettings);
     const radarRadiusLabel = formatRadiusLabel(alertRadiusKm);
+    search('');
     onSaveSettings(nextSettings);
     onClose();
     Alert.alert(
@@ -178,7 +196,7 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
             </TouchableOpacity>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>
             {/* Opcje promienia ze zintegrowanym suwakiem (1 - 50 km) */}
             <Text style={styles.sectionLabel}>Wybierz odległość (1 – 50 km):</Text>
 
@@ -288,9 +306,9 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
 
               <View style={styles.toggleRow}>
                 <View style={{ flex: 1, marginRight: 12 }}>
-                  <Text style={styles.toggleTitle}>Alerty o nowych wystawkach</Text>
+                  <Text style={styles.toggleTitle}>Włącz radar</Text>
                   <Text style={styles.toggleSub}>
-                    Natychmiastowy alert, gdy pojawi się skarb w wybranym promieniu Radaru
+                    Powiadomienia z aktywnej aplikacji zgodnie z poniższymi ustawieniami
                   </Text>
                 </View>
                 <Switch
@@ -303,9 +321,25 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
 
               {alerts && (
                 <>
+                  <View style={styles.toggleRow}>
+                    <SettingLabel label="Nowe ogłoszenia" description="Wiadomość po dodaniu oferty pasującej do wybranych miejsc, fraz i kategorii." style={styles.toggleTitle}/>
+                    <Switch accessibilityLabel="Nowe ogłoszenia" value={fresh&&!!cfg.radarNew} disabled={!cfg.radarNew} onValueChange={setFresh}/>
+                  </View>
+                  <View style={styles.toggleRow}>
+                    <SettingLabel label="Zmiana dostępności" description="Powiadomienie, gdy zapisana oferta zmieni status, np. na odebraną. Odległość nie ma znaczenia." style={styles.toggleTitle}/>
+                    <Switch accessibilityLabel="Zmiana dostępności" value={changes&&!!cfg.radarChanges} disabled={!cfg.radarChanges} onValueChange={setChanges}/>
+                  </View>
+                  {(!cfg.radarNew||!cfg.radarChanges)&&<Text style={styles.toggleSub}>Wyszarzone alerty wstrzymał administrator.</Text>}
+                  <SettingLabel label={'Miejscowości · '+cities.length+'/'+cfg.radarPlaces} description="Bez listy obserwujesz bieżącą okolicę. Wybierz miejscowości z wyników, aby obserwować ich centra. Kliknij wybraną miejscowość, aby ją usunąć." style={styles.subLabel}/>
+                  <View style={styles.chipRow}>{cities.map((id,i)=><TouchableOpacity key={id} accessibilityRole="button" style={styles.chip} onPress={()=>setCities(cities.filter(c=>c!==id))}><Text style={styles.chipText}>{POLISH_CITIES.find(c=>c.id===id)?.name??id}{i>=cfg.radarPlaces?' (poza limitem)':''} ×</Text></TouchableOpacity>)}</View>
+                  {cities.length<cfg.radarPlaces&&<><TextInput accessibilityLabel="Szukaj miejscowości" placeholder="Wpisz nazwę miejscowości" style={input} value={query} onChangeText={search}/>
+                  {query.trim().length>0&&<View style={styles.chipRow}>{POLISH_CITIES.filter(c=>!cities.includes(c.id)&&normalizePolishText(c.name).includes(normalizePolishText(query))).slice(0,6).map(c=><TouchableOpacity key={c.id} accessibilityRole="button" style={styles.chip} onPress={()=>{setCities([...cities,c.id]);search('')}}><Text style={styles.chipText}>+ {c.name}</Text></TouchableOpacity>)}</View>}</>}
+                  <SettingLabel label={'Frazy · '+phrases.length+'/'+cfg.radarPhrases} description="Oddziel frazy przecinkami. Wystarczy jedna w tytule lub opisie. Zostaw puste pole, aby otrzymywać wszystkie pasujące ogłoszenia." style={styles.subLabel}/>
+                  <TextInput accessibilityLabel="Obserwowane frazy" style={input} value={terms} onChangeText={edit} maxLength={1000} placeholder="np. fotel, rower"/>
+                  {phrases.length>cfg.radarPhrases&&<Text style={styles.toggleSub}>Radar sprawdzi pierwsze {cfg.radarPhrases} fraz. Możesz zapisać maksymalnie 50.</Text>}
                   <Text style={styles.subLabel}>Promień Radaru Skarbów:</Text>
                   <View style={styles.chipRow}>
-                    {RADAR_ALERT_RADIUS_OPTIONS.map((opt) => {
+                    {[...RADAR_ALERT_RADIUS_OPTIONS,...[cfg.radarKm,alertRadiusKm].filter((v,i,a)=>a.indexOf(v)===i&&!RADAR_ALERT_RADIUS_OPTIONS.some(o=>o.value===v)).map(value=>({value,label:formatRadiusLabel(value)}))].sort((a,b)=>a.value-b.value).map((opt) => {
                       const active = alertRadiusKm === opt.value;
                       return (
                         <TouchableOpacity

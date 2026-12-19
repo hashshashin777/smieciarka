@@ -2,6 +2,13 @@ import type { PostItem } from '../types';
 import { calculateDistance } from './helpers';
 
 export const defaults = {
+radarDaily: 10,
+radarKm: 3,
+radarPlaces: 5,
+radarPhrases: 10,
+radarGroup: 1,
+radarNew: 1,
+radarChanges: 1,
 bookingOn: 1,
 bookingHours: 24,
 bookingLimit: 3,
@@ -121,6 +128,13 @@ export const fields: {key: Field; min: number; max: number; label: string; unit:
 {"key":"missDays","min":1,"max":90,"label":"Przerwa w rezerwowaniu","unit":"dni"},
   { key: 'messageLength', min: 10, max: 1000, label: 'Długość wiadomości', unit: 'zn.' },
   { key: 'messagesMinute', min: 1, max: 60, label: 'Wiadomości na minutę', unit: 'szt.' },
+{"key":"radarDaily","min":1,"max":100,"label":"Dzienny limit alertów radaru","unit":"szt."},
+{"key":"radarKm","min":1,"max":50,"label":"Początkowy promień radaru","unit":"km"},
+{"key":"radarPlaces","min":1,"max":20,"label":"Obserwowane miejscowości","unit":"szt."},
+{"key":"radarPhrases","min":1,"max":50,"label":"Obserwowane frazy","unit":"szt."},
+{"key":"radarGroup","min":0,"max":1,"label":"Grupuj powiadomienia","unit":""},
+{"key":"radarNew","min":0,"max":1,"label":"Alerty o nowych ogłoszeniach","unit":""},
+{"key":"radarChanges","min":0,"max":1,"label":"Zmiany dostępności","unit":""},
   { key: 'quietStart', min: 0, max: 23, label: 'Cisza od (czas lokalny)', unit: 'h' },
   { key: 'quietEnd', min: 0, max: 23, label: 'Cisza do (czas lokalny)', unit: 'h' },
   { key: 'alertMinutes', min: 1, max: 180, label: 'Odstęp alertów radaru', unit: 'min' },

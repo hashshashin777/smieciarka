@@ -1,6 +1,13 @@
 import { fields, isConfig, type Field, type GlobalSettings } from './globalSettings';
 
 export const help: Record<Field, string> = {
+radarDaily: "Tyle powiadomień radaru może dostać osoba na tym urządzeniu w ciągu lokalnego dnia. Zbiorczy alert liczy się raz. Czat i prywatne przypomnienia są osobne.",
+radarKm: "Tak daleko szukamy nowych ogłoszeń wokół każdego miejsca. Osoba, która wybrała własny zasięg, zachowa go.",
+radarPlaces: "Tyle miejscowości można obserwować jednocześnie. Po obniżeniu limitu działają pierwsze miejsca na liście. Bez listy obowiązuje bieżąca okolica.",
+radarPhrases: "Użytkownik może wpisać tyle fraz. Wystarczy jedna w tytule lub opisie. Przy niższym limicie sprawdzamy pierwsze frazy z listy.",
+radarGroup: "Łączy zdarzenia z 30 sekund w jeden alert. Po wyłączeniu pierwszy pasujący alert przychodzi od razu. Nadal obowiązują odstępy i cisza nocna.",
+radarNew: "Pozwala wysyłać informacje o nowych Wystawkach i ofertach Oddam zgodnych z ustawieniami odbiorcy. Wyłączenie zatrzymuje te alerty dla wszystkich.",
+radarChanges: "Osoby, które włączyły te alerty, dowiedzą się o zmianach dostępności zapisanych ofert. Nie muszą być w pobliżu przedmiotu.",
 bookingOn: "Zalogowani mogą zarezerwować przedmiot od innego konta. Po wyłączeniu nadal można dokończyć lub anulować wcześniejsze rezerwacje.",
 bookingHours: "Od chwili potwierdzenia przez oddającego tyle godzin pozostaje na odbiór. Termin nie przekroczy końca ogłoszenia.",
 bookingLimit: "Tyle przedmiotów jedna osoba może jednocześnie rezerwować. Wliczamy także prośby czekające na odpowiedź.",
@@ -102,7 +109,7 @@ confirmAfterHours: 'Dostępność przedmiotów',
   searchKm: 'Mapa',
   bookingOn: 'Rezerwacje',
   messageLength: 'Czat',
-  quietStart: 'Alerty radaru',
+  radarDaily: 'Alerty radaru',
   bannerIntervalSeconds: 'Banery',
 };
 export const groups = fields.reduce<{ name: string; items: typeof fields }[]>((list, f) => {

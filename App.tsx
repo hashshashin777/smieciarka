@@ -8,7 +8,8 @@ import {entryMode,allowedView,publicationError,getOptions,activeNotice,noticeCol
 import { AdminTimeControls } from './src/components/AdminTimeControls';
 import { Modal as ConfigModal } from 'react-native';
 import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalSettings';
-import { guestLimitReached, mapListings, radarAllowed } from './src/utils/globalSettings';
+import { eventEnabled, radarBatch, radarBudget } from './src/utils/radar';
+import { guestLimitReached, mapListings } from './src/utils/globalSettings';
 import { archiveListing as archiveItemInCloud, mergeListingPage, renewListing, renewalFor, type Renewal } from './src/services/listingLifecycle';
 import { WYSTAWKA_HOURS, ODDAM_DAYS, isListingActive } from './src/utils/listingExpiry';
 import { DarkMode, themed } from './src/hooks/useThemeStyles';
@@ -276,8 +277,10 @@ export default function App() {
 
   const config = useGlobalSettings(currentUser?.id);
   const maxDistanceKm = chosenDistance ?? config.settings.searchKm;
-  const neighborhoodSettings = React.useMemo(() => storedArea.useDefaultRadius ?
-    {...storedArea, radiusKm: config.settings.searchKm} : storedArea, [storedArea, config.settings.searchKm]);
+  const neighborhoodSettings = React.useMemo(() => ({
+    ...storedArea, radiusKm: storedArea.useDefaultRadius ? config.settings.searchKm : storedArea.radiusKm,
+    alertRadiusKm: storedArea.alertRadiusKm ?? config.settings.radarKm,
+  }), [storedArea, config.settings.searchKm, config.settings.radarKm]);
   const setNeighborhoodSettings = (area: NeighborhoodSettings) => saveArea({...area, useDefaultRadius:false});
   const neighborhoodSettingsRef = useRef(neighborhoodSettings);
   neighborhoodSettingsRef.current = neighborhoodSettings;
@@ -352,7 +355,8 @@ export default function App() {
   const noticeKey = JSON.stringify([adminSettings.bannerText,options.start,options.end,options.tone,options.beta,options.bannerColor,options.persistent,adminSettings.bannerEnabled]);
   const settingsRef = useRef(config.settings);
   settingsRef.current = config.settings;
-  const lastRadar = useRef(0);
+  const savedRef=useRef(savedItemIds);
+  savedRef.current=savedItemIds;
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
   const isChatModalVisibleRef = useRef(isChatModalVisible);
@@ -635,53 +639,28 @@ export default function App() {
     };
   }, [adminSettings.extensionHours, handleExtendOddam, handleOpenItemById, openChatConversation]);
 
-  // Supabase Realtime: Radar Skarbów (nowe wystawki)
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
-
-    const radarChannel = supabase
-      .channel('radar-skarbow-alerts')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'items' },
-        async (payload) => {
-          const row = payload.new as CloudItemRow | undefined;
-          if (!row?.id) return;
-
-          const newItem = mapCloudRowToPostItem(row);
-          const me = currentUserRef.current;
-          if (me && (newItem.userId === me.id)) {
-            return;
-          }
-
-          setItems((prev) => {
-            if (prev.some((it) => it.id === newItem.id)) return prev;
-            const next = [newItem, ...prev];
-            StorageCache.saveCachedItems(next);
-            return next;
-          });
-
-          const match = matchesRadarCriteria(
-            newItem,
-            neighborhoodSettingsRef.current,
-            userLocationRef.current
-          );
-          if (match.matches && match.distanceKm !== null) {
-            const now = new Date();
-            if (!radarAllowed(settingsRef.current, now, lastRadar.current)) return;
-            lastRadar.current = now.getTime();
-            await notifyNewRadarItem(newItem, match.distanceKm);
-            const updatedLog = await StorageCache.getNotifications();
-            setNotificationsLog(updatedLog);
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase?.removeChannel(radarChannel);
-    };
-  }, []);
+  const radar=React.useMemo(()=>radarBatch(async events=>{
+    const prefs=neighborhoodSettingsRef.current;
+    const cfg=settingsRef.current;
+    const matches=events.flatMap<{item:PostItem;changed:boolean;distance:number}>(event=>{
+      if(!eventEnabled(event,prefs,cfg,savedRef.current))return [];
+      const {item,changed}=event;
+      if(item.userId&&item.userId===currentUserRef.current?.id)return [];
+      if(changed)return [{item,changed,distance:0}];
+      const result=matchesRadarCriteria(item,prefs,userLocationRef.current,cfg);
+      return result.matches&&result.distanceKm!==null?[{item,changed,distance:result.distanceKm}]:[];
+    });
+    if(!matches.length)return;
+    const key='radar-budget:'+process.env.EXPO_PUBLIC_SUPABASE_URL+':'+(currentUserRef.current?.id??'guest');
+    const sent=JSON.parse(await AsyncStorage.getItem(key)??'[]');
+    const next=radarBudget(sent,cfg,new Date());
+    if(!next)return;
+    await AsyncStorage.setItem(key,JSON.stringify(next));
+    const {item,changed,distance}=matches[matches.length-1];
+    await notifyNewRadarItem(item,distance,changed,matches.length);
+    setNotificationsLog(await StorageCache.getNotifications());
+  }),[]);
+  useEffect(()=>()=>radar.stop(),[radar]);
 
   const chatUserId = options.chat && adminSettings.accountsEnabled ? currentUser?.id : undefined;
   useEffect(() => {
@@ -992,6 +971,7 @@ export default function App() {
             refreshVersion.current += 1;
             if (payload.eventType === 'INSERT' && payload.new) {
               const inserted = mapCloudRowToPostItem(payload.new as CloudItemRow);
+              radar.push({item:inserted,changed:false},!!settingsRef.current.radarGroup);
               setItems((prev) => {
                 if (prev.some((it) => it.id === inserted.id)) return prev;
                 const next = [inserted, ...prev];
@@ -1000,6 +980,8 @@ export default function App() {
               });
             } else if (payload.eventType === 'UPDATE' && payload.new) {
               const updatedItem = mapCloudRowToPostItem(payload.new as CloudItemRow);
+              const previous=itemsRef.current.find(x=>x.id===updatedItem.id);
+              if(previous&&previous.status!==updatedItem.status)radar.push({item:updatedItem,changed:true},!!settingsRef.current.radarGroup);
               applyServerItem(updatedItem);
             } else if (payload.eventType === 'DELETE' && payload.old) {
               const deletedId = (payload.old as { id?: string }).id;
@@ -1057,7 +1039,7 @@ export default function App() {
     return () => {
       isMounted = false;
     };
-  }, [applyServerItem, syncFromCloud]);
+  }, [applyServerItem, syncFromCloud, radar]);
 
   // 4. Śledzenie rzeczywistej liczby aktywnych użytkowników online przez Supabase Presence
   useEffect(() => {

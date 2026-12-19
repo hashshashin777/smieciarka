@@ -94,6 +94,10 @@ export interface NeighborhoodSettings {
   alertsEnabled: boolean;
   label?: string;
   alertRadiusKm?: number;
+  radarCities?: string[];
+  radarTerms?: string[];
+  newAlerts?: boolean;
+  changeAlerts?: boolean;
   alertCategories?: ItemCategory[];
   chatAlertsEnabled?: boolean;
   expiryAlertsEnabled?: boolean;
@@ -377,6 +381,11 @@ export const StorageCache = {
           ? (parsed.alertCategories.filter((c: unknown) => typeof c === 'string') as ItemCategory[])
           : [];
         return {
+          useDefaultRadius: parsed.useDefaultRadius === true,
+          radarCities: Array.isArray(parsed.radarCities) ? parsed.radarCities.filter((v:unknown)=>typeof v==='string').slice(0,20) : [],
+          radarTerms: Array.isArray(parsed.radarTerms) ? parsed.radarTerms.filter((v:unknown)=>typeof v==='string').slice(0,50) : [],
+          newAlerts: parsed.newAlerts !== false,
+          changeAlerts: parsed.changeAlerts !== false,
           radiusKm,
           scope,
           alertsEnabled:
@@ -384,7 +393,7 @@ export const StorageCache = {
           alertRadiusKm:
             typeof parsed.alertRadiusKm === 'number'
               ? clampAlertRadiusKm(parsed.alertRadiusKm)
-              : radiusKm,
+              : undefined,
           alertCategories,
           chatAlertsEnabled:
             typeof parsed.chatAlertsEnabled === 'boolean' ? parsed.chatAlertsEnabled : true,
@@ -400,7 +409,7 @@ export const StorageCache = {
       radiusKm: 2,
       scope: 'radius',
       alertsEnabled: true,
-      alertRadiusKm: 2,
+
       alertCategories: [],
       chatAlertsEnabled: true,
       expiryAlertsEnabled: true,

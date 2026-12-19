@@ -6,8 +6,15 @@ do $$ declare giver uuid:=gen_random_uuid(); person uuid:=gen_random_uuid(); oth
  insert into auth.users(id) values(giver),(person),(other_id);
  perform set_config('request.jwt.claim.sub',giver::text,true);
  insert into public.items(id,type,title,description,category,photos,latitude,longitude,status,expires_at,user_id) values ('book1','oddam','Oferta 1','Test','inne',array['test'],51.25,22.5,'active',now()+interval '120 hours',giver); insert into public.items(id,type,title,description,category,photos,latitude,longitude,status,expires_at,user_id) values ('book2','oddam','Oferta 2','Test','inne',array['test'],51.25,22.5,'active',now()+interval '120 hours',giver);
+ perform set_config('request.jwt.claim.sub',editor::text,true);
+ update listing_settings.config set revision=revision+1,settings=settings||'{"bookingOn":0}';
  perform set_config('request.jwt.claim.sub',person::text,true);
- r:=public.oddam_booking('book1','reserve');t:=(r->>'ticket')::uuid;
+ begin perform public.oddam_booking('book1','reserve');raise exception 'off';exception when others then if sqlerrm<>'unavailable' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',editor::text,true);
+ update listing_settings.config set revision=revision+1,settings=settings||'{"bookingOn":1,"bookingAuto":0}';
+ perform set_config('request.jwt.claim.sub',person::text,true);
+ set local role authenticated;
+ r:=public.oddam_booking('book1','reserve');reset role;t:=(r->>'ticket')::uuid;
  if (r->>'deadline')::timestamptz<>now()+interval '12 hours' then raise exception 'deadline';end if;
  begin perform public.oddam_booking('book2','reserve');raise exception 'limit';exception when others then if sqlerrm<>'booking_limit' then raise;end if;end;
  perform set_config('request.jwt.claim.sub',other_id::text,true);
@@ -17,6 +24,10 @@ do $$ declare giver uuid:=gen_random_uuid(); person uuid:=gen_random_uuid(); oth
  r:=public.oddam_booking('book1','accept',t);
  if (r->>'deadline')::timestamptz<>now()+interval '24 hours' then raise exception 'deadline';end if;
  update account_moderation.bookings set deadline=now()-interval '1 minute' where id=t;
+ if public.oddam_booking('book1')->>'phase'<>'accepted' then raise exception 'auto off';end if;
+ perform set_config('request.jwt.claim.sub',editor::text,true);
+ update listing_settings.config set revision=revision+1,settings=settings||'{"bookingAuto":1}';
+ perform set_config('request.jwt.claim.sub',giver::text,true);
  if public.oddam_booking('book1')->>'phase'<>'free' then raise exception 'expire';end if;
  perform public.oddam_booking('book1','miss',t);
  perform set_config('request.jwt.claim.sub',person::text,true);
