@@ -424,7 +424,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
               {adminSettings.accountsEnabled&&<><View style={styles.accountDivider} />
               <TouchableOpacity style={linkStyle} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
                 <Text style={styles.navLinkText}>Moje konto</Text>
-                <AccountAvatar uri={avatarUri} desktop color="#FFFFFF" />
+                <AccountAvatar name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} desktop color="#FFFFFF" />
               </TouchableOpacity></>}
             </View>
           </View>
