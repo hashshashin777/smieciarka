@@ -1,3 +1,7 @@
+import {AdContext,AdStrip} from './AdStrip';
+import {desktopBanner, insertAdAfter} from '../utils/adRules';
+import {AvailabilityBadge} from './AvailabilityBadge';
+import {allowedView,type Options} from '../utils/platformSettings';
 import { mapListings, type GlobalSettings } from '../utils/globalSettings';
 import { ListingsMenu } from './ListingsMenu';
 import { AccountAvatar } from './AccountAvatar';
@@ -45,6 +49,7 @@ import { DesktopChatView } from './DesktopChatView';
 
 
 interface DesktopWebLayoutProps {
+  options: Options;
   items: PostItem[];
   boardPosts: BoardPost[];
   savedItemIds: string[];
@@ -59,6 +64,7 @@ interface DesktopWebLayoutProps {
   gpsCityName: string | null;
   onOpenCityPicker: () => void;
   onOpenDetail: (item: PostItem) => void;
+  onOpenListDetail: (item: PostItem) => void;
   onOpenAddModal: () => void;
   onOpenBoardModal: () => void;
   onToggleSaveItem: (item: PostItem) => void;
@@ -87,6 +93,7 @@ interface DesktopWebLayoutProps {
 type DesktopTab = 'all' | 'wystawka' | 'oddam' | 'board' | 'map' | 'saved' | 'chat';
 
 export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
+  options,
   items,
   boardPosts,
   savedItemIds,
@@ -101,6 +108,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   gpsCityName,
   onOpenCityPicker,
   onOpenDetail,
+  onOpenListDetail,
   onOpenAddModal,
   onOpenBoardModal,
   onToggleSaveItem,
@@ -132,10 +140,14 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
 }) => {
   const styles=useThemeStyles(baseStyles);
   // Strona główna domyślnie otwiera się z widokiem mapy zgodnie z ustaleniami
+  const ads=React.useContext(AdContext);
   const results = React.useRef<HTMLElement>(null);
-  const compact = useWindowDimensions().width < 1020;
+  const {width: navWidth} = useWindowDimensions();
+  const compact = navWidth < 1140;
+  const logoHeight = (compact ? 48 : 64.8) * 1.1;
   const linkStyle = compact ? [styles.navLink, { paddingHorizontal: 7 }] : styles.navLink;
-  const [activeTab, setActiveTab] = useState<DesktopTab>('map');
+  const [requestedTab, setActiveTab] = useState<DesktopTab>('map');
+  const activeTab=allowedView(requestedTab,options,'all');
   const [localSearch, setLocalSearch] = useState(searchQuery);
 
 
@@ -172,14 +184,16 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   );
 
   // Rotacja banerów na stronie głównej (custom lub domyślne, czas wg adminSettings.bannerIntervalSeconds)
-  const [currentBannerIndex, setCurrentBannerIndex] = useState(0);
+  const [bannerCursor, setCurrentBannerIndex] = useState(0);
   const webBanners = useMemo(
     () => resolveBannerImages('web', adminSettings.customBanners),
     [adminSettings.customBanners]
   );
 
+  const headerBanner = desktopBanner(activeTab, ads.enabled);
+  const currentBannerIndex = bannerCursor % webBanners.length;
   useEffect(() => {
-    if (webBanners.length <= 1) return;
+    if (headerBanner !== 'web' || webBanners.length <= 1) return;
 
     const intervalMs = Math.max(1, adminSettings.bannerIntervalSeconds + (currentBannerIndex === webBanners.length - 1 ? adminSettings.adPauseSeconds : 0)) * 1000;
     const bannerTimer = setInterval(() => {
@@ -187,7 +201,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
     }, intervalMs);
 
     return () => clearInterval(bannerTimer);
-  }, [webBanners, currentBannerIndex, adminSettings.bannerIntervalSeconds, adminSettings.adPauseSeconds]);
+  }, [headerBanner, webBanners, currentBannerIndex, adminSettings.bannerIntervalSeconds, adminSettings.adPauseSeconds]);
 
   const handleSearchSubmit = () => {
     onSearchChange(localSearch);
@@ -327,13 +341,25 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
             >
               <Image
                 source={require('../assets/web_logo.webp')}
-                style={[styles.webLogoImage, compact && { width: 72 }]}
+                style={{width: logoHeight * 1.5, height: logoHeight}}
                 resizeMode="contain"
               />
             </TouchableOpacity>
 
             {/* Right Action Menu */}
             <View style={[styles.topNavActions, compact && { gap: 2 }]}>
+              {currentUser?.role === 'admin' && (
+                <TouchableOpacity
+                  style={[linkStyle, styles.adminPill]}
+                  activeOpacity={0.8}
+                  onPress={onOpenAdmin}
+                  accessibilityRole="button"
+                  accessibilityLabel="Panel Administratora"
+                >
+                  <MaterialCommunityIcons name="shield-crown-outline" size={21.6} color="#BEF264" />
+                  <Text style={[styles.navLinkText, { color: '#BEF264', fontWeight: '700' }]}>Admin</Text>
+                </TouchableOpacity>
+              )}
               {/* Czat */}
               <TouchableOpacity
                 style={[linkStyle, activeTab === 'chat' && styles.navLinkActive]}
@@ -370,22 +396,9 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 />
               </TouchableOpacity>
 
-              {onOpenConfig && (
+              {onOpenConfig && (navWidth >= 940 || currentUser?.role !== 'admin') && (
                 <TouchableOpacity style={linkStyle} accessibilityRole="button" accessibilityLabel="Parametry globalne" onPress={onOpenConfig}>
                   <MaterialCommunityIcons name="tune" size={24} color="#FFFFFF" />
-                </TouchableOpacity>
-              )}
-              {/* Admin Pill (dla roli admin) */}
-              {currentUser?.role === 'admin' && (
-                <TouchableOpacity
-                  style={[linkStyle, styles.adminPill]}
-                  onPress={onOpenAdmin}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Panel Administratora"
-                >
-                  <MaterialCommunityIcons name="shield-crown-outline" size={21.6} color="#FBBF24" />
-                  {!compact && <Text style={[styles.navLinkText, { color: '#FBBF24', fontWeight: '700' }]}>Admin</Text>}
                 </TouchableOpacity>
               )}
 
@@ -416,11 +429,11 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 <MaterialCommunityIcons name="plus" size={24} color="#102B25" />
                 <Text style={styles.addCtaButtonText}>Dodaj ogłoszenie</Text>
               </Pressable>
-              <View style={styles.accountDivider} />
-              <TouchableOpacity style={linkStyle} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
-                <Text style={styles.navLinkText}>Moje konto</Text>
-                <AccountAvatar uri={avatarUri} desktop color="#FFFFFF" />
-              </TouchableOpacity>
+              {adminSettings.accountsEnabled&&<>{navWidth >= 940 && <View style={styles.accountDivider} />}
+              <TouchableOpacity style={[linkStyle,{paddingVertical:0}]} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
+                {navWidth >= 940 && <Text style={styles.navLinkText}>Moje konto</Text>}
+                <AccountAvatar name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} desktop color="#FFFFFF" />
+              </TouchableOpacity></>}
             </View>
           </View>
         </View>
@@ -560,8 +573,8 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
             </View>
 
             {/* Panoramiczny Baner WWW (rotacja motywów z czasem z adminSettings, zoptymalizowany WebP, slot admina 'web') */}
-            {adminSettings?.adsEnabled !== false && (
-              <View style={styles.bannerWrapper}>
+            {headerBanner === 'web' && (
+              <View testID="desktop-home-banner" style={styles.bannerWrapper}>
                 {webBanners.map((bannerSrc, idx) => (
                   <Image
                     key={idx}
@@ -1110,7 +1123,12 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
           </View>
 
           {/* WIDOK: INTERAKTYWNA MAPA (Domyślny widok pulpitu WWW) */}
-          {activeTab === 'map' && (
+          {requestedTab!==activeTab&&<Text style={{color:'#334155',padding:12}}>Ta sekcja jest niedostępna. Pokazujemy listę ogłoszeń.</Text>}
+        {headerBanner==='map'&&<AdStrip slot="map"/>}
+        {activeTab==='board'&&<AdStrip slot="board"/>}
+        {activeTab==='chat'&&<AdStrip slot="chat"/>}
+        {activeTab==='saved'&&<AdStrip slot="saved"/>}
+        {activeTab === 'map' && (
             <View style={styles.mapTabWrapper}>
               <View style={styles.mapTabHeader}>
                 <View>
@@ -1199,6 +1217,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                             <Text style={styles.mapSidebarItemTitle} numberOfLines={1}>
                               {item.title}
                             </Text>
+<AvailabilityBadge item={item}/>
                             <Text style={styles.mapSidebarItemAddress} numberOfLines={1}>
                               📍 {item.location.address || cityLabel}
                             </Text>
@@ -1261,7 +1280,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
               ) : (
                 /* 4-KOLUMNOWA RESPONSYWNA SIATKA OGŁOSZEŃ */
                 <View style={styles.itemsGrid}>
-                  {displayedItems.map((item) => {
+                  {displayedItems.map((item,index) => {
                     const isSaved = savedItemIds.includes(item.id);
                     const distance = userCoords
                       ? calculateDistance(
@@ -1273,11 +1292,12 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                       : null;
 
                     return (
-                      <View key={item.id} style={styles.olxCard}>
+                      <React.Fragment key={item.id}>
+                      <View style={styles.olxCard}>
                         {/* Kontener zdjęcia */}
                         <TouchableOpacity
                           style={styles.cardImageContainer}
-                          onPress={() => onOpenDetail(item)}
+                          onPress={() => onOpenListDetail(item)}
                           activeOpacity={0.9}
                           accessibilityRole="button"
                           accessibilityLabel={`Otwórz ogłoszenie: ${item.title}`}
@@ -1325,17 +1345,18 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                         {/* Szczegóły ogłoszenia */}
                         <TouchableOpacity
                           style={styles.cardDetails}
-                          onPress={() => onOpenDetail(item)}
+                          onPress={() => onOpenListDetail(item)}
                           activeOpacity={0.9}
                         >
                           <Text style={styles.cardTitle} numberOfLines={2}>
                             {item.title}
                           </Text>
+<AvailabilityBadge item={item}/>
 
                           {/* Etykieta ceny i odległość */}
                           <View style={styles.cardPriceRow}>
                             <Text style={styles.cardPriceText}>ZA DARMO</Text>
-                            {distance && (
+                            {adminSettings.showDistance === 1 && distance && (
                               <Text style={styles.cardDistanceText}>📍 {distance}</Text>
                             )}
                           </View>
@@ -1390,6 +1411,9 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                           </TouchableOpacity>
                         </View>
                       </View>
+                      {activeTab!=='saved'&&insertAdAfter(index,adminSettings.adEvery)&&ads.enabled('list')&&
+                        <View style={{width:'100%',alignItems:'center'}}><AdStrip slot="list"/></View>}
+                      </React.Fragment>
                     );
                   })}
                 </View>
@@ -1496,8 +1520,8 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 <Image
                   source={require('../assets/web_logo.webp')}
                   style={{
-                    width: 86,
-                    height: 56,
+                    width: 94.6,
+                    height: 61.6,
                   }}
                   resizeMode="contain"
                 />
@@ -1628,10 +1652,6 @@ const baseStyles = StyleSheet.create({
     borderRadius: 8,
     cursor: 'pointer' as any,
     overflow: 'visible',
-  },
-  webLogoImage: {
-    width: 97.2,
-    height: 64.8,
   },
   // Moduł czystego powietrza nad banerem w łagodnym stylu (heroAirBadge)
   // Połączony moduł czystego powietrza i serii aktywności (heroCombinedBadge)
@@ -1800,9 +1820,8 @@ const baseStyles = StyleSheet.create({
     fontWeight: '700',
   },
   adminPill: {
-    backgroundColor: 'rgba(251, 191, 36, 0.15)',
-    borderWidth: 1,
-    borderColor: '#FBBF24',
+    backgroundColor: 'rgba(190, 242, 100, 0.15)',
+    borderColor: '#BEF264',
   },
   addCtaButton: {
     backgroundColor: '#BEF264',

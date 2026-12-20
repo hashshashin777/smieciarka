@@ -1,5 +1,6 @@
+import { ReviewControls } from './ReviewControls';
+import { SettingLabel } from './SettingLabel';
 import type { ConfigPanel } from '../hooks/useGlobalSettings';
-import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -9,7 +10,6 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Switch,
   Alert,
   ActivityIndicator,
   Platform,
@@ -26,18 +26,17 @@ import { CATEGORIES, APP_FONT } from '../constants/categories';
 import { CityOption } from '../constants/cities';
 import {
   AdminSettings,
-  DEFAULT_BETA_BANNER_TEXT,
   EcoStats,
   NeighborhoodSettings,
 } from '../services/storageCache';
 import { fetchAdminGlobalMetricsInCloud } from '../services/supabase';
-import { BannerSlotId } from '../constants/banners';
+import type { CustomBannerImages } from '../constants/banners';
 import { AccountModerationTab } from './AccountModerationTab';
 import { AdminModerationTab } from './AdminModerationTab';
 import { AdminBannerManager } from './AdminBannerManager';
 import { AdminAuditTab } from './AdminAuditTab';
 
-type AdminTab = 'accounts' | 'stats' | 'moderation' | 'notices' | 'audit' | 'settings';
+type AdminTab = 'stats' | 'listings' | 'times' | 'availability' | 'accounts' | 'limits' | 'map' | 'moderation' | 'safety' | 'booking' | 'chat' | 'alerts' | 'messages' | 'ads' | 'notices' | 'features' | 'versions' | 'history' | 'audit' | 'settings';
 
 interface AdminPanelModalProps {
   config: ConfigPanel;
@@ -53,7 +52,6 @@ interface AdminPanelModalProps {
   neighborhoodSettings: NeighborhoodSettings;
   adminSettings: AdminSettings;
   realOnlineCount?: number | null;
-  onUpdateAdminSettings: (next: AdminSettings) => void;
   onOpenItemDetail: (item: PostItem) => void;
   onUpdateItem: (updatedItem: PostItem) => void;
   onResetItemFlags: (itemId: string) => void;
@@ -64,9 +62,8 @@ interface AdminPanelModalProps {
   onUpdateBoardPost: (updatedPost: BoardPost) => void;
   onDeleteBoardPost: (postId: string) => void;
   onToggleBlockAuthor: (authorName: string) => void;
-  onUpdateBannerImage: (slotId: BannerSlotId, uri: string | string[] | null) => void;
-  onResetAllBanners: () => void;
-  onPublishOfficialNotice: (title: string, content: string) => void;
+  legacyBanners: CustomBannerImages;
+  onPublishOfficialNotice: (title: string, content: string) => Promise<string | null>;
   onSyncCloud: () => Promise<number>;
   onResetDemoData: () => void;
   onClearCache: () => Promise<void>;
@@ -75,11 +72,25 @@ interface AdminPanelModalProps {
 }
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }[] = [
-  { id: 'stats', label: 'Statystyki', icon: 'chart-box-outline' },
-  { id: 'moderation', label: 'Moderacja treści', icon: 'shield-check-outline' },
+  { id: 'stats', label: 'Przegląd', icon: 'chart-box-outline' },
+  { id: 'listings', label: 'Ogłoszenia', icon: 'clipboard-text-outline' },
+  { id: 'times', label: 'Czas i ważność', icon: 'clock-outline' },
+  { id: 'availability', label: 'Dostępność przedmiotów', icon: 'check-circle-outline' },
   { id: 'accounts', label: 'Konta', icon: 'account-lock-outline' },
-  { id: 'notices', label: 'Banery i komunikaty', icon: 'bullhorn-outline' },
-  { id: 'audit', label: 'Audyt', icon: 'history' },
+  { id: 'limits', label: 'Użytkownicy i goście', icon: 'account-group-outline' },
+  { id: 'map', label: 'Mapa i lokalizacja', icon: 'map-outline' },
+  { id: 'moderation', label: 'Moderacja treści', icon: 'shield-check-outline' },
+  { id: 'safety', label: 'Zasady moderacji', icon: 'shield-outline' },
+  { id: 'booking', label: 'Rezerwacje', icon: 'calendar-check-outline' },
+  { id: 'chat', label: 'Czat', icon: 'chat-outline' },
+  { id: 'alerts', label: 'Powiadomienia', icon: 'bell-outline' },
+  { id: 'messages', label: 'Komunikaty systemowe', icon: 'bullhorn-outline' },
+  { id: 'ads', label: 'Reklamy', icon: 'image-outline' },
+  { id: 'notices', label: 'Grafiki i tablica', icon: 'view-dashboard-outline' },
+  { id: 'features', label: 'Przełączniki funkcji', icon: 'tune' },
+  { id: 'versions', label: 'Wersje aplikacji', icon: 'cellphone' },
+  { id: 'history', label: 'Historia zmian', icon: 'history' },
+  { id: 'audit', label: 'Audyt', icon: 'clipboard-list-outline' },
   { id: 'settings', label: 'System', icon: 'cog-outline' },
 ];
 
@@ -97,7 +108,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   adminSettings,
   realOnlineCount = null,
   config,
-  onUpdateAdminSettings,
   onOpenItemDetail,
   onUpdateItem,
   onResetItemFlags,
@@ -108,8 +118,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onUpdateBoardPost,
   onDeleteBoardPost,
   onToggleBlockAuthor,
-  onUpdateBannerImage,
-  onResetAllBanners,
+  legacyBanners,
   onPublishOfficialNotice,
   onSyncCloud,
   onResetDemoData,
@@ -122,7 +131,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [wide, setWide] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>('stats');
-  const [bannerDraft, setBannerDraft] = useState(adminSettings.bannerText);
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeContent, setNoticeContent] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -244,41 +252,32 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     onClose();
   };
 
-  const handleToggleSetting = (
-    key: 'accountsEnabled' | 'adsEnabled' | 'autoExpireEnabled' | 'bannerEnabled',
-    val: boolean
-  ) => {
-    onUpdateAdminSettings({
-      ...adminSettings,
-      [key]: val,
-    });
-  };
-
-  const handleSaveBannerText = () => {
-    const cleaned = bannerDraft.trim();
-    if (!cleaned) {
-      Alert.alert('Pusty komunikat', 'Wpisz treść banera lub wyłącz baner przełącznikiem powyżej.');
-      return;
-    }
-    onUpdateAdminSettings({
-      ...adminSettings,
-      bannerText: cleaned,
-      bannerEnabled: true,
-    });
-    Alert.alert('Baner zapisany 📢', 'Zaktualizowano treść paska informacyjnego dla użytkowników.');
-  };
-
-  const handlePublishNotice = () => {
+  const [publishing, setPublishing] = useState(false);
+  const [noticeMessage, setNoticeMessage] = useState('');
+  const handlePublishNotice = async () => {
+    if (publishing) return;
     const titleClean = noticeTitle.trim();
     const contentClean = noticeContent.trim();
     if (!titleClean || !contentClean) {
-      Alert.alert('Uzupełnij pola', 'Podaj tytuł i treść ogłoszenia urzędowego.');
+      setNoticeMessage('Podaj tytuł i treść komunikatu.');
       return;
     }
-    onPublishOfficialNotice(titleClean, contentClean);
-    setNoticeTitle('');
-    setNoticeContent('');
-    Alert.alert('Opublikowano wpis ✅', 'Komunikat administratora pojawił się na Tablicy sąsiedzkiej.');
+    setPublishing(true);
+    setNoticeMessage('');
+    try {
+      const error = await onPublishOfficialNotice(titleClean, contentClean);
+      if (error) {
+        setNoticeMessage('Nie opublikowano. ' + error);
+        return;
+      }
+      setNoticeTitle('');
+      setNoticeContent('');
+      setNoticeMessage('Opublikowano komunikat na tablicy.');
+    } catch {
+      setNoticeMessage('Nie udało się potwierdzić publikacji. Sprawdź tablicę przed ponowieniem.');
+    } finally {
+      setPublishing(false);
+    }
   };
 
   const currentLabel = ADMIN_TABS.find(tab => tab.id === activeTab)?.label;
@@ -402,6 +401,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       ? 'Podaj kod PIN (4–8 cyfr), aby odblokować narzędzia moderacji i ustawienia.'
                       : 'Utwórz lokalny kod PIN (4–8 cyfr) chroniący dostęp do panelu administratora na tym urządzeniu.'}
                   </Text>
+                  <SettingLabel style={styles.inputLabel} label="PIN administratora" description="To lokalny kod do otwierania panelu na tym urządzeniu. Nie zmienia hasła do konta ani uprawnień nadanych przez serwer." />
                   <TextInput
                     style={styles.pinInput}
                     value={pinInput}
@@ -451,6 +451,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
               >
+                {!(activeTab==='stats'||activeTab==='accounts'||activeTab==='notices'||activeTab==='moderation'||activeTab==='audit'||activeTab==='settings')&&<AdminTimeControls config={config} section={activeTab} />}
+                {activeTab === 'safety' && config.editable && <ReviewControls />}
+                {activeTab === 'moderation' && config.editable && <ReviewControls queue onChange={()=>void onSyncCloud()} />}
                 {/* 1. STATYSTYKI (ADM-01, ADM-07, ADM-08, ADM-10) */}
                 {activeTab === 'stats' && (
                   <View>
@@ -692,81 +695,33 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 {/* 3. BANERY / INFO */}
                 {activeTab === 'notices' && (
                   <View>
-                    <AdminBannerManager
+                    <AdminBannerManager config={config}
                       customBanners={adminSettings.customBanners}
                       bannerIntervalSeconds={adminSettings.bannerIntervalSeconds || 4}
                       adsEnabled={adminSettings.adsEnabled}
-                      onUpdateBannerImage={onUpdateBannerImage}
-                      onResetAllBanners={onResetAllBanners}
+                      legacyBanners={legacyBanners}
                     />
-
-                    <Text style={[styles.sectionTitle, { marginTop: 10 }]}>
-                      Górny baner informacyjny
-                    </Text>
-                    <View style={styles.cardBox}>
-                      <View style={styles.switchRow}>
-                        <View style={styles.flexOne}>
-                          <Text style={styles.switchTitle}>Wyświetlaj pomarańczowy baner</Text>
-                          <Text style={styles.switchSub}>
-                            Pasek widoczny u góry ekranu dla wszystkich użytkowników
-                          </Text>
-                        </View>
-                        <Switch
-                          value={adminSettings.bannerEnabled}
-                          onValueChange={(val) => handleToggleSetting('bannerEnabled', val)}
-                          trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                          thumbColor={adminSettings.bannerEnabled ? '#10B981' : '#F1F5F9'}
-                        />
-                      </View>
-
-                      <Text style={styles.inputLabel}>Treść komunikatu na pasku:</Text>
-                      <TextInput
-                        style={styles.textArea}
-                        multiline
-                        numberOfLines={3}
-                        value={bannerDraft}
-                        onChangeText={setBannerDraft}
-                        placeholder="Wpisz treść banera informacyjnego..."
-                        placeholderTextColor="#94A3B8"
-                      />
-
-                      <View style={styles.rowGap}>
-                        <TouchableOpacity
-                          style={styles.secondaryBtn}
-                          onPress={() => setBannerDraft(DEFAULT_BETA_BANNER_TEXT)}
-                          activeOpacity={0.8}
-                        >
-                          <Text style={styles.secondaryBtnText}>Domyślny tekst</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.primaryBtn}
-                          onPress={handleSaveBannerText}
-                          activeOpacity={0.85}
-                        >
-                          <MaterialCommunityIcons name="content-save" size={16} color="#FFFFFF" />
-                          <Text style={styles.primaryBtnText}>Zapisz baner</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
 
                     <Text style={styles.sectionTitle}>Opublikuj komunikat na Tablicy</Text>
                     <View style={styles.cardBox}>
-                      <Text style={styles.inputLabel}>Tytuł komunikatu:</Text>
+                      <SettingLabel style={styles.inputLabel} label="Tytuł komunikatu:" description="Krótki nagłówek wpisu widoczny na tablicy. Wpis pojawi się dopiero po publikacji." />
                       <TextInput
                         style={styles.textField}
                         value={noticeTitle}
-                        onChangeText={setNoticeTitle}
+                        editable={!publishing}
+                        onChangeText={value => { setNoticeMessage(''); setNoticeTitle(value); }}
                         placeholder="Np. Wiosenna akcja gabarytowa w mieście!"
                         placeholderTextColor="#94A3B8"
                       />
 
-                      <Text style={styles.inputLabel}>Treść ogłoszenia:</Text>
+                      <SettingLabel style={styles.inputLabel} label="Treść ogłoszenia:" description="Tutaj wpisz szczegóły dla czytelników tablicy. Nie podawaj prywatnych danych." />
                       <TextInput
                         style={styles.textArea}
                         multiline
                         numberOfLines={4}
                         value={noticeContent}
-                        onChangeText={setNoticeContent}
+                        editable={!publishing}
+                        onChangeText={value => { setNoticeMessage(''); setNoticeContent(value); }}
                         placeholder="Napisz ważną informację dla społeczności..."
                         placeholderTextColor="#94A3B8"
                       />
@@ -774,11 +729,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <TouchableOpacity
                         style={[styles.primaryBtn, { marginTop: 6 }]}
                         onPress={handlePublishNotice}
+                        disabled={publishing}
                         activeOpacity={0.85}
                       >
                         <MaterialCommunityIcons name="bullhorn" size={16} color="#FFFFFF" />
-                        <Text style={styles.primaryBtnText}>Opublikuj jako Administrator</Text>
+                        <Text style={styles.primaryBtnText}>{publishing ? 'Publikowanie…' : 'Opublikuj jako Administrator'}</Text>
                       </TouchableOpacity>
+                      {!!noticeMessage && <Text accessibilityLiveRegion="polite" style={styles.inputLabel}>{noticeMessage}</Text>}
                     </View>
                   </View>
                 )}
@@ -796,65 +753,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     <Text style={styles.sectionTitle}>Odczyt statystyk z Supabase</Text>
                     <Text style={styles.switchSub}>{metricsError || lastRefreshedAt}</Text>
 
-                    <Text style={styles.sectionTitle}>Moduły i funkcje aplikacji</Text>
-                    <View style={styles.cardBox}>
-                      <View style={styles.switchRow}>
-                        <View style={styles.flexOne}>
-                          <Text style={styles.switchTitle}>Rejestracja i logowanie kont</Text>
-                          <Text style={styles.switchSub}>
-                            Po włączeniu pokazuje ekran logowania i przycisk Konta na pulpicie
-                          </Text>
-                        </View>
-                        <Switch
-                          value={adminSettings.accountsEnabled}
-                          onValueChange={(val) => handleToggleSetting('accountsEnabled', val)}
-                          trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                          thumbColor={adminSettings.accountsEnabled ? '#10B981' : '#F1F5F9'}
-                        />
-                      </View>
 
-                      <View style={styles.switchRow}>
-                        <View style={styles.flexOne}>
-                          <Text style={styles.switchTitle}>Banery reklamowe</Text>
-                          <Text style={styles.switchSub}>
-                            Wyświetlanie grafik reklamowych na Pulpicie i w nagłówkach zakładek
-                          </Text>
-                        </View>
-                        <Switch
-                          value={adminSettings.adsEnabled}
-                          onValueChange={(val) => handleToggleSetting('adsEnabled', val)}
-                          trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                          thumbColor={adminSettings.adsEnabled ? '#10B981' : '#F1F5F9'}
-                        />
-                      </View>
-
-                      <View
-                        style={[
-                          styles.switchRow,
-                          {
-                            borderBottomWidth: adminSettings.autoExpireEnabled ? 1 : 0,
-                            paddingBottom: adminSettings.autoExpireEnabled ? 12 : 0,
-                          },
-                        ]}
-                      >
-                        <View style={styles.flexOne}>
-                          <Text style={styles.switchTitle}>Automatyczne wygasanie (TTL)</Text>
-                          <Text style={styles.switchSub}>
-                            {adminSettings.autoExpireEnabled
-                              ? `Wystawki: ${adminSettings.autoExpireHours ?? WYSTAWKA_HOURS}h • Oddam: ${adminSettings.autoExpireOddamDays ?? ODDAM_DAYS} dni`
-                              : 'Wyłączone – ogłoszenia nie wygasają automatycznie'}
-                          </Text>
-                        </View>
-                        <Switch
-                          value={adminSettings.autoExpireEnabled}
-                          onValueChange={(val) => handleToggleSetting('autoExpireEnabled', val)}
-                          trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-                          thumbColor={adminSettings.autoExpireEnabled ? '#10B981' : '#F1F5F9'}
-                        />
-                      </View>
-
-                      <AdminTimeControls config={config} />
-                    </View>
 
                     <Text style={styles.sectionTitle}>Narzędzia serwisowe</Text>
                     <View style={styles.cardBox}>
@@ -949,9 +848,9 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6,
   },
-  brand: { flex: 1, height: 50, alignItems: 'center' },
-  brandWide: { flex: 0, flexBasis: 212, minWidth: 212, height: 62, marginRight: 26 },
-  logo: { width: '100%', maxWidth: 188, height: '100%' },
+  brand: { flex: 1, height: 55, alignItems: 'center' },
+  brandWide: { flex: 0, flexBasis: 212, minWidth: 212, height: 68.2, marginRight: 26 },
+  logo: { width: '100%', maxWidth: 206.8, height: '100%' },
   headerTitle: { flex: 1, fontFamily: APP_FONT, fontSize: 21, fontWeight: '800', color: '#FFF' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },

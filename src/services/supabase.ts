@@ -100,6 +100,7 @@ let emailCallback = Platform.OS === 'web' && typeof window !== 'undefined'
 
 export const supabase = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      global: { headers: { 'X-Client-Info': 'wystawka/' + Platform.OS } },
       auth: {
         storage: authStorage,
         autoRefreshToken: true,
@@ -149,6 +150,8 @@ export interface CloudItemRow {
   created_at: string;
   expires_at?: string | null;
   status: PostItem['status'];
+  confirmed_at?:string|null;
+  extension_count?:number;
   still_there_votes?: number | null;
   taken_votes?: number | null;
   author_name?: string | null;
@@ -174,6 +177,8 @@ export function mapCloudRowToPostItem(row: CloudItemRow): PostItem {
     createdAt: row.created_at,
     expiresAt: row.expires_at || undefined,
     status: row.status,
+    confirmedAt:row.confirmed_at??undefined,
+    extensionCount:row.extension_count??0,
     stillThereVotes: row.still_there_votes ?? 0,
     takenVotes: row.taken_votes ?? 0,
     authorName: row.author_name || undefined,
@@ -380,6 +385,12 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
   });
 
   if (error) {
+    if(error.message.includes('duplicate_pin'))return fail('VALIDATION','W pobliżu jest już nowe ogłoszenie o tym tytule. Jeśli to inny przedmiot, doprecyzuj tytuł.');
+    if(error.message.includes('post_gap'))return fail('VALIDATION','Odczekaj przed dodaniem następnego ogłoszenia.');
+    if(/photo_required|photo_size|photo_count|listing_text_limit/.test(error.message))return fail('VALIDATION','Sprawdź liczbę i rozmiar zdjęć oraz długość tekstu.');
+    if(/words_blocked|links_blocked|domain_blocked|spam_blocked/.test(error.message)) return fail('VALIDATION','Usuń niedozwolone linki, zakazane słowa lub wielokrotne powtórzenia.');
+    if(error.message.includes('Account restricted'))return fail('VALIDATION','Konto ma ograniczone publikowanie. Sprawdź powiadomienia.');
+    if(error.message.includes('publication_paused'))return fail('VALIDATION','Publikowanie tych ogłoszeń jest chwilowo wstrzymane.');
     if (error.message.includes('listing_daily_limit') || error.message.includes('listing_active_limit')) {
       return fail('VALIDATION', 'Osiągnięto limit dzienny lub aktywnych ogłoszeń.');
     }
@@ -399,21 +410,25 @@ export async function insertItemToCloud(item: PostItem): Promise<AppResult<PostI
   });
 }
 
-async function submitItemVote(itemId: string, voterKey: string, vote: 'taken' | 'still_there'): Promise<AppResult<void>> {
+async function submitItemVote(itemId: string, voterKey: string, vote: 'taken' | 'still_there',distance?:number): Promise<AppResult<void>> {
   if (!supabase) return fail('NOT_CONFIGURED', 'Brak konfiguracji Supabase.');
-  const { data, error } = await supabase.rpc('vote_item_status', {
+  const { data, error } = await supabase.rpc('vote_nearby', {
+    p_distance: distance??null,
     p_item_id: itemId,
     p_vote_type: vote,
     p_voter_key: voterKey,
   });
   // An RPC refusal must never turn into a direct write to the counters.
-  if (error) return fail(error.code ? 'VALIDATION' : 'NETWORK', 'Nie potwierdzono głosu.', error);
+  if(error){
+    const reasons:Record<string,string>={vote_login:'Zaloguj się, aby zagłosować.',vote_age:'Konto jest jeszcze za nowe, aby głosować.',vote_distance:'Podejdź bliżej i ponownie potwierdź dostępność.',vote_inactive:'Ogłoszenie nie jest już aktywne.',publication_paused:'Głosowanie zostało wstrzymane.'};
+    return fail(error.code?'VALIDATION':'NETWORK',reasons[error.message]??'Nie potwierdzono głosu.',error);
+  }
   if (!Array.isArray(data) || !data[0]?.status) return fail('VALIDATION', 'Nie potwierdzono głosu.');
   return ok(undefined);
 }
 
-export const voteStillThereInCloud = (itemId: string, voterKey: string) =>
-  submitItemVote(itemId, voterKey, 'still_there');
+export const voteStillThereInCloud = (itemId: string, voterKey: string,distance?:number) =>
+  submitItemVote(itemId, voterKey, 'still_there',distance);
 
 export const voteTakenInCloud = (itemId: string, voterKey: string) =>
   submitItemVote(itemId, voterKey, 'taken');
@@ -683,112 +698,41 @@ export async function fetchAdminAuditLogInCloud(
 // ==========================================
 // 🚫 BLOKADY ADMINISTRACYJNE (ADM-05)
 // ==========================================
-export async function recordAdminBlockInCloud(
-  block: Omit<AdminBlockEntry, 'id' | 'createdAt'>
-): Promise<AppResult<AdminBlockEntry>> {
-  const newBlock: AdminBlockEntry = {
-    id: `block-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    ...block,
-    createdAt: new Date().toISOString(),
-  };
-
-  const localBlocks = await StorageCache.getAdminBlocks();
-  await StorageCache.saveAdminBlocks([newBlock, ...localBlocks]);
-
-  if (!supabase || !isSupabaseConfigured) {
-    return ok(newBlock);
-  }
-
+async function scopeRequest<T>(action_name: string, details: Record<string, unknown>, valid: (value: T) => boolean): Promise<AppResult<T>> {
+  if (!supabase || !isSupabaseConfigured) return fail('NOT_CONFIGURED', 'Blokady wymagają połączenia z serwerem.');
   try {
-    const { error } = await supabase.from('admin_blocks').insert({
-      id: newBlock.id,
-      target_type: newBlock.targetType,
-      target_value: newBlock.targetValue,
-      reason: newBlock.reason,
-      scope: newBlock.scope,
-      expires_at: newBlock.expiresAt || null,
-      blocked_by_name: newBlock.blockedByName,
-      blocked_by_id: newBlock.blockedById || null,
-      created_at: newBlock.createdAt,
-    });
-
+    const { data, error } = await supabase.rpc('moderation_scope', { action_name, details });
     if (error) {
-      return ok(newBlock);
+      const messages: Record<string, string> = {
+        ambiguous_author: 'Kilka kont używa tego nicku. Wybierz autora przy jego ogłoszeniu lub wpisie.',
+        unknown_author: 'Nie znaleziono konta. Sprawdź nick lub wybierz autora przy jego treści.',
+        protected_author: 'To konto jest chronione.',
+        inactive_block: 'Blokada już nie obowiązuje. Odśwież listę.',
+        scope_overlap: 'To konto ma już blokadę w tym zakresie. Sprawdź listę aktywnych blokad.',
+      };
+      return fail('VALIDATION', messages[error.message] || 'Serwer odmówił operacji. Sprawdź uprawnienia moderatora.');
     }
-
-    return ok(newBlock);
+    if (data != null && valid(data)) return ok(data);
   } catch {
-    return ok(newBlock);
+    return fail('NETWORK', 'Brak potwierdzenia serwera. Odśwież listę przed ponowieniem.');
   }
+  return fail('NETWORK', 'Nie udało się potwierdzić operacji na serwerze.');
 }
 
-export async function fetchAdminBlocksInCloud(): Promise<AppResult<AdminBlockEntry[]>> {
-  const localBlocks = await StorageCache.getAdminBlocks();
+const confirmedBlock = (b: AdminBlockEntry) => !!b?.id && b.targetType === 'user_id' && !!b.targetValue;
 
-  if (!supabase || !isSupabaseConfigured) {
-    return ok(localBlocks);
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from('admin_blocks')
-      .select('*')
-      .is('revoked_at', null)
-      .order('created_at', { ascending: false });
-
-    if (error || !data) {
-      return ok(localBlocks);
-    }
-
-    const mapped: AdminBlockEntry[] = data.map((row: any) => ({
-      id: row.id,
-      targetType: row.target_type,
-      targetValue: row.target_value,
-      reason: row.reason,
-      scope: row.scope,
-      expiresAt: row.expires_at || null,
-      blockedByName: row.blocked_by_name,
-      blockedById: row.blocked_by_id || null,
-      createdAt: row.created_at,
-      revokedAt: row.revoked_at || null,
-      revokedByName: row.revoked_by_name || null,
-    }));
-
-    return ok(mapped);
-  } catch {
-    return ok(localBlocks);
-  }
+export function recordAdminBlockInCloud(block: Pick<AdminBlockEntry, 'authorName' | 'reason' | 'duration' | 'scope'>, subject?: string) {
+  return scopeRequest<AdminBlockEntry>('create', {
+    name: block.authorName, subject, reason: block.reason, duration: block.duration, scope: block.scope,
+  }, confirmedBlock);
 }
 
-export async function revokeAdminBlockInCloud(
-  blockId: string,
-  revokedByName: string
-): Promise<AppResult<void>> {
-  const localBlocks = await StorageCache.getAdminBlocks();
-  const updated = localBlocks.map((b) =>
-    b.id === blockId
-      ? { ...b, revokedAt: new Date().toISOString(), revokedByName }
-      : b
-  );
-  await StorageCache.saveAdminBlocks(updated);
+export function fetchAdminBlocksInCloud() {
+  return scopeRequest<AdminBlockEntry[]>('list', {}, data => Array.isArray(data) && data.every(confirmedBlock));
+}
 
-  if (!supabase || !isSupabaseConfigured) {
-    return ok(undefined);
-  }
-
-  try {
-    await supabase
-      .from('admin_blocks')
-      .update({
-        revoked_at: new Date().toISOString(),
-        revoked_by_name: revokedByName,
-      })
-      .eq('id', blockId);
-
-    return ok(undefined);
-  } catch {
-    return ok(undefined);
-  }
+export function revokeAdminBlockInCloud(id: string) {
+  return scopeRequest<boolean>('revoke', { id }, data => data === true);
 }
 
 // ==========================================

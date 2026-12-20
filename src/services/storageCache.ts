@@ -88,11 +88,16 @@ export interface AppNotificationRecord {
 }
 
 export interface NeighborhoodSettings {
+  useDefaultRadius?: boolean;
   radiusKm: number;
   scope?: NeighborhoodScope;
   alertsEnabled: boolean;
   label?: string;
   alertRadiusKm?: number;
+  radarCities?: string[];
+  radarTerms?: string[];
+  newAlerts?: boolean;
+  changeAlerts?: boolean;
   alertCategories?: ItemCategory[];
   chatAlertsEnabled?: boolean;
   expiryAlertsEnabled?: boolean;
@@ -376,6 +381,11 @@ export const StorageCache = {
           ? (parsed.alertCategories.filter((c: unknown) => typeof c === 'string') as ItemCategory[])
           : [];
         return {
+          useDefaultRadius: parsed.useDefaultRadius === true,
+          radarCities: Array.isArray(parsed.radarCities) ? parsed.radarCities.filter((v:unknown)=>typeof v==='string').slice(0,20) : [],
+          radarTerms: Array.isArray(parsed.radarTerms) ? parsed.radarTerms.filter((v:unknown)=>typeof v==='string').slice(0,50) : [],
+          newAlerts: parsed.newAlerts !== false,
+          changeAlerts: parsed.changeAlerts !== false,
           radiusKm,
           scope,
           alertsEnabled:
@@ -383,7 +393,7 @@ export const StorageCache = {
           alertRadiusKm:
             typeof parsed.alertRadiusKm === 'number'
               ? clampAlertRadiusKm(parsed.alertRadiusKm)
-              : radiusKm,
+              : undefined,
           alertCategories,
           chatAlertsEnabled:
             typeof parsed.chatAlertsEnabled === 'boolean' ? parsed.chatAlertsEnabled : true,
@@ -395,10 +405,11 @@ export const StorageCache = {
       // Use defaults below
     }
     return {
+      useDefaultRadius: true,
       radiusKm: 2,
       scope: 'radius',
       alertsEnabled: true,
-      alertRadiusKm: 2,
+
       alertCategories: [],
       chatAlertsEnabled: true,
       expiryAlertsEnabled: true,
@@ -555,7 +566,7 @@ export const StorageCache = {
         }
         const cleanedBanners: CustomBannerImages = {};
         if (parsed.customBanners && typeof parsed.customBanners === 'object') {
-          const slots: BannerSlotId[] = ['home', 'web', 'map', 'list', 'board', 'saved'];
+          const slots: BannerSlotId[] = ['home', 'web', 'map', 'list', 'board', 'saved', 'chat'];
           for (const slot of slots) {
             const val = parsed.customBanners[slot];
             if (Array.isArray(val)) {

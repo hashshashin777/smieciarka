@@ -14,7 +14,8 @@ import {
 } from 'expo-notifications';
 import { PostItem } from '../types';
 import { CATEGORIES } from '../constants/categories';
-import { calculateDistance } from '../utils/helpers';
+import { radarDistance } from '../utils/radar';
+import { defaults } from '../utils/globalSettings';
 import {
   NeighborhoodSettings,
   StorageCache,
@@ -172,7 +173,8 @@ export interface RadarMatchResult {
 export function matchesRadarCriteria(
   item: PostItem,
   settings: NeighborhoodSettings,
-  userCoords?: { latitude: number; longitude: number } | null
+  userCoords?: { latitude: number; longitude: number } | null,
+  cfg=defaults
 ): RadarMatchResult {
   if (!settings.alertsEnabled) {
     return { matches: false, distanceKm: null };
@@ -186,18 +188,9 @@ export function matchesRadarCriteria(
     return { matches: false, distanceKm: null };
   }
 
-  if (!userCoords) {
-    return { matches: false, distanceKm: null };
-  }
-
-  const { value: distanceKm } = calculateDistance(
-    userCoords.latitude,
-    userCoords.longitude,
-    item.location.latitude,
-    item.location.longitude
-  );
-
-  const maxRadiusKm = clampAlertRadiusKm(settings.alertRadiusKm ?? settings.radiusKm);
+  const distanceKm = radarDistance(item, settings, userCoords, cfg);
+  if(distanceKm===null)return {matches:false,distanceKm:null};
+  const maxRadiusKm = clampAlertRadiusKm(settings.alertRadiusKm ?? cfg.radarKm);
   return {
     matches: distanceKm <= maxRadiusKm,
     distanceKm,
@@ -206,7 +199,8 @@ export function matchesRadarCriteria(
 
 export async function notifyNewRadarItem(
   item: PostItem,
-  distanceKm: number
+  distanceKm: number,
+  changed=false, count=1
 ): Promise<void> {
   const categoryLabel =
     CATEGORIES.find((c) => c.id === item.category)?.label ?? 'Skarb';
@@ -215,8 +209,8 @@ export async function notifyNewRadarItem(
       ? `${Math.max(50, Math.round(distanceKm * 1000))} m`
       : `${distanceKm.toFixed(1)} km`;
   const typeLabel = item.type === 'wystawka' ? 'Nowa wystawka' : 'Nowe Oddam';
-  const title = `📡 Radar Skarbów: ${typeLabel} (${distanceLabel})`;
-  const body = `${categoryLabel}: ${item.title}${item.location.address ? ` • ${item.location.address}` : ''}`;
+  const title = count>1?`Radar Skarbów · ${count} zmian`:changed?`Zmiana dostępności · ${item.status==="active"?"Ponownie dostępne":item.status==="taken"?"Odebrane":"Niedostępne"}`:`📡 Radar Skarbów: ${typeLabel} (${distanceLabel})`;
+  const body = count>1?`Najnowsze: ${item.title} i jeszcze ${count-1}.`:changed?item.title:`${categoryLabel}: ${item.title}${item.location.address ? ` • ${item.location.address}` : ''}`;
 
   await StorageCache.addNotification({
     kind: 'radar_item',

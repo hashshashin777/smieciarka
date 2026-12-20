@@ -6,8 +6,8 @@ const now = Date.parse('2026-03-15T23:05:00Z');
 const offer = { id: 'one', location: point, status: 'active', createdAt: new Date(now).toISOString() } as PostItem;
 
 describe('global configuration', () => {
-  it('requires all 21 controls, with valid defaults', () => {
-    expect(fields).toHaveLength(21);
+  it('requires all 74 controls, with valid defaults', () => {
+    expect(fields).toHaveLength(74);
     expect(isConfig(defaults)).toBe(true);
     expect(isConfig({})).toBe(false);
   });
@@ -16,7 +16,7 @@ describe('global configuration', () => {
     for (const n of [min - 1, max + 1, min + 0.1, null]) expect(isConfig({ ...defaults, [key]: n })).toBe(false);
   });
   it('uses the Polish calendar day and counts active listings separately', () => {
-    const yesterday = { ...offer, createdAt: new Date(now - 600000).toISOString() };
+    const yesterday = { ...offer, createdAt: new Date(now - 670000).toISOString() };
     expect(guestLimitReached([yesterday], now, { ...defaults, guestDaily: 1 })).toBe(false);
     expect(guestLimitReached([yesterday], now, { ...defaults, guestActive: 1 })).toBe(true);
     expect(guestLimitReached([offer], now, { ...defaults, guestDaily: 1 })).toBe(true);

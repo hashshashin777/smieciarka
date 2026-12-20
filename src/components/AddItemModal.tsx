@@ -1,3 +1,6 @@
+import { distanceInMeters } from '../utils/availability';
+import { useSettings } from '../hooks/useGlobalSettings';
+import { listingProblem } from '../utils/listingRules';
 import { durationOptions } from '../utils/timeSettings';
 import { WYSTAWKA_HOURS, ODDAM_DAYS, listingDeadline } from '../utils/listingExpiry';
 import {useThemeStyles} from '../hooks/useThemeStyles';
@@ -30,7 +33,7 @@ import { detectPiiInText } from '../utils/helpers';
 interface AddItemModalProps {
   visible: boolean;
   onClose: () => void;
-  onAddItem: (newItem: PostItem) => boolean | void | Promise<boolean | void>;
+  onAddItem: (newItem: PostItem) => boolean | void | Promise<boolean | void | 'review'>;
   userCoords?: { latitude: number; longitude: number } | null;
   autoExpireHours?: number;
   autoExpireOddamDays?: number;
@@ -49,7 +52,16 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<ItemCategory>('meble');
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const cfg=useSettings();
+  const required=(type==='oddam'?cfg.giveawayPhoto:cfg.streetPhoto)===1;
+  const [photos,setPhotos]=useState<{uri:string;bytes:number}[]>([]);
+  const [problem,setProblem]=useState('');
+  async function addPhoto(asset:ImagePicker.ImagePickerAsset){
+    const bytes=asset.fileSize??asset.file?.size??(await (await fetch(asset.uri)).blob()).size;
+    if(!bytes||bytes>cfg.photoMB*1048576){setProblem('Wybierz zdjęcie do '+cfg.photoMB+' MB.');return;}
+    setProblem('');
+    setPhotos(old=>old.length>=cfg.photoCount?old:[...old,{uri:asset.uri,bytes}]);
+  }
   const [address, setAddress] = useState('');
   const [publishExactPickupAddress, setPublishExactPickupAddress] = useState(false);
   const [pickupAddress, setPickupAddress] = useState('');
@@ -83,7 +95,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     setTitle('');
     setDescription('');
     setCategory('meble');
-    setPhotoUri(null);
+    setPhotos([]); setProblem('');
     setAddress('');
     setPublishExactPickupAddress(false);
     setPickupAddress('');
@@ -117,7 +129,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       });
 
       if (!result.canceled && result.assets.length > 0) {
-        setPhotoUri(result.assets[0].uri);
+        await addPhoto(result.assets[0]);
       }
     } catch {
       Alert.alert('Błąd aparatu', 'Nie udało się otworzyć aparatu.');
@@ -139,7 +151,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       });
 
       if (!result.canceled && result.assets.length > 0) {
-        setPhotoUri(result.assets[0].uri);
+        await addPhoto(result.assets[0]);
       }
     } catch {
       Alert.alert('Błąd galerii', 'Nie udało się otworzyć galerii.');
@@ -198,10 +210,9 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       return;
     }
 
-    if (!photoUri) {
-      Alert.alert('Brak zdjęcia', 'Zrób lub wybierz zdjęcie przedmiotu.');
-      return;
-    }
+    const issue=listingProblem(type,title,description,photos.map(p=>p.bytes),cfg);
+    setProblem(issue);
+    if(issue)return;
 
     if (usesExactPickup && !pickupAddress.trim()) {
       setPickupAddressError('Podaj miejscowość, ulicę i numer budynku albo wybierz przybliżony obszar.');
@@ -288,6 +299,20 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       return;
     }
 
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') throw Error();
+      const {coords: here} = await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.High});
+      if (distanceInMeters(here, {latitude:finalLat, longitude:finalLng}) > cfg.publishKm * 1000) {
+        setProblem('Miejsce jest dalej niż '+cfg.publishKm+' km. Wybierz bliższy adres lub pobierz ponownie GPS.');
+        setIsSubmitting(false);
+        return;
+      }
+    } catch {
+      setProblem('Do sprawdzenia odległości potrzebujemy bieżącej lokalizacji. Włącz dostęp do GPS i spróbuj ponownie.');
+      setIsSubmitting(false);
+      return;
+    }
     const created = Date.now();
     const newItem: PostItem = {
       id: `post-${Date.now()}`,
@@ -295,7 +320,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       title: title.trim(),
       description: description.trim() || (type === 'wystawka' ? 'Wystawione na ulicy do zabrania.' : 'Do odebrania za darmo.'),
       category,
-      photos: [photoUri!],
+      photos: photos.map(p=>p.uri),
       location: publicListingLocation(type, {
         latitude: finalLat,
         longitude: finalLng,
@@ -330,6 +355,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       }
       resetForm();
       onClose();
+      if(okResult==='review'){
+        const note='Oferta została zapisana. Jeśli wymaga sprawdzenia, pojawi się po decyzji moderatora.';
+        if(Platform.OS==='web')window.alert(note);else Alert.alert('Zapisano',note);
+        return;
+      }
       Alert.alert('Brawo! 🚀', 'Twoje ogłoszenie zostało opublikowane i pojawiło się na mapie!');
     } catch {
       Alert.alert('Błąd publikacji', 'Nie udało się zapisać ogłoszenia. Spróbuj ponownie.');
@@ -409,16 +439,18 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             </View>
 
             {/* Photo Section */}
-            <Text style={styles.label}>Zdjęcie przedmiotu *</Text>
-            {photoUri ? (
-              <View style={styles.photoPreviewContainer}>
-                <Image source={{ uri: photoUri }} style={styles.photoPreview} />
-                <TouchableOpacity style={styles.removePhotoBtn} onPress={() => setPhotoUri(null)}>
+            <Text style={styles.label}>Zdjęcia {photos.length}/{cfg.photoCount} · do {cfg.photoMB} MB {required?'* (wymagane)':'(opcjonalne)'}</Text>
+            {!!problem&&<Text accessibilityRole="alert" style={{color:"#B91C1C"}}>{problem}</Text>}
+            {photos.map(({uri},idx)=>(
+              <View style={styles.photoPreviewContainer} key={idx}>
+                <Image source={{ uri }} style={styles.photoPreview} />
+                <TouchableOpacity style={styles.removePhotoBtn} accessibilityLabel={'Usuń zdjęcie '+(idx+1)} onPress={() => {setPhotos(old=>old.filter((_,n)=>idx!==n));setProblem('')}}>
                   <MaterialCommunityIcons name="trash-can-outline" size={18} color="#FFFFFF" />
                   <Text style={styles.removePhotoText}>Usuń</Text>
                 </TouchableOpacity>
               </View>
-            ) : (
+            ))}
+            {photos.length<cfg.photoCount&&(
               <View style={styles.photoButtonsRow}>
                 <TouchableOpacity style={styles.photoActionBtn} onPress={handleTakePhoto}>
                   <MaterialCommunityIcons name="camera" size={26} color={THEME.primary} />
@@ -440,7 +472,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
               placeholderTextColor="#94A3B8"
               value={title}
               onChangeText={setTitle}
-              maxLength={70}
+              maxLength={cfg.titleLimit}
             />
 
             {/* Category Selector */}
@@ -475,7 +507,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   : 'np. Stoi obok zielonego kontenera, lekko przetarty róg, stan do wzięcia od zaraz...'
               }
               placeholderTextColor="#94A3B8"
-              value={description}
+              value={description} maxLength={cfg.descriptionLimit}
               onChangeText={setDescription}
               multiline
               numberOfLines={3}

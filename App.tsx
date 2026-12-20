@@ -1,7 +1,17 @@
+import { AdContext, AdStrip, useAdBreak } from './src/components/AdStrip';
+import { canAdvertise, insertAdAfter } from './src/utils/adRules';
+import { AvailabilityTime } from './src/components/AvailabilityBadge';
+import {listingExpiryMs} from './src/utils/listingExpiry';
+import {availability,distanceInMeters} from './src/utils/availability';
+import {renewalProblem} from './src/utils/listingRules';
+import {nativeApplicationVersion} from 'expo-application';
+import {UpdateNotice} from './src/components/UpdateNotice';
+import {entryMode,allowedView,publicationError,getOptions,activeNotice,noticeColor,noticeText,updateStatus} from './src/utils/platformSettings';
 import { AdminTimeControls } from './src/components/AdminTimeControls';
 import { Modal as ConfigModal } from 'react-native';
 import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalSettings';
-import { guestLimitReached, mapListings, radarAllowed } from './src/utils/globalSettings';
+import { eventEnabled, radarBatch, radarBudget } from './src/utils/radar';
+import { guestLimitReached, mapListings } from './src/utils/globalSettings';
 import { archiveListing as archiveItemInCloud, mergeListingPage, renewListing, renewalFor, type Renewal } from './src/services/listingLifecycle';
 import { WYSTAWKA_HOURS, ODDAM_DAYS, isListingActive } from './src/utils/listingExpiry';
 import { DarkMode, themed } from './src/hooks/useThemeStyles';
@@ -204,7 +214,7 @@ export default function App() {
   const [pendingDeepLinkItemId, setPendingDeepLinkItemId] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<'all' | ItemType>('all');
   const [filterCategory, setFilterCategory] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'home' | 'map' | 'list' | 'board' | 'saved'>('home');
+  const [requestedView, setViewMode] = useState<'home' | 'map' | 'list' | 'board' | 'saved'>('home');
   const [searchQuery, setSearchQuery] = useState('');
 
   const handleSearchChange = (query: string) => {
@@ -227,14 +237,13 @@ export default function App() {
   const userCoords = selectedCity
     ? { latitude: selectedCity.latitude, longitude: selectedCity.longitude }
     : gpsCoords;
-  const [showBetaNotice, setShowBetaNotice] = useState(true);
   const [isBoardTooltipDismissed, setIsBoardTooltipDismissed] = useState(false);
   const [tutorialStepIndex, setTutorialStepIndex] = useState<number | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
 
   // Zaawansowane filtry i sortowanie (Moduł E)
   const [sortMode, setSortMode] = useState<'nearest' | 'newest'>('nearest');
-  const [maxDistanceKm, setMaxDistanceKm] = useState<number>(0);
+  const [chosenDistance, setMaxDistanceKm] = useState<number | null>(null);
 
   // Profil Ekologiczny Zero-Waste (Moduł D)
   const [ecoStats, setEcoStats] = useState<EcoStats>({
@@ -245,7 +254,7 @@ export default function App() {
   const [streakDays, setStreakDays] = useState<number>(3);
 
   // Mój Rewir & Geofencing (Moduł B)
-  const [neighborhoodSettings, setNeighborhoodSettings] = useState<NeighborhoodSettings>({
+  const [storedArea, saveArea] = useState<NeighborhoodSettings>({
     radiusKm: 2,
     scope: 'radius',
     alertsEnabled: true,
@@ -268,6 +277,13 @@ export default function App() {
   const [chatItem, setChatItem] = useState<PostItem | null>(null);
   const [chatConversationId, setChatConversationId] = useState<string | null>(null);
 
+  const config = useGlobalSettings(currentUser?.id);
+  const maxDistanceKm = chosenDistance ?? config.settings.searchKm;
+  const neighborhoodSettings = React.useMemo(() => ({
+    ...storedArea, radiusKm: storedArea.useDefaultRadius ? config.settings.searchKm : storedArea.radiusKm,
+    alertRadiusKm: storedArea.alertRadiusKm ?? config.settings.radarKm,
+  }), [storedArea, config.settings.searchKm, config.settings.radarKm]);
+  const setNeighborhoodSettings = (area: NeighborhoodSettings) => saveArea({...area, useDefaultRadius:false});
   const neighborhoodSettingsRef = useRef(neighborhoodSettings);
   neighborhoodSettingsRef.current = neighborhoodSettings;
   const userLocationRef = useRef(userCoords);
@@ -315,22 +331,47 @@ export default function App() {
   const hidden=React.useMemo(()=>new Set(blocks.map(b=>b.target)),[blocks]);
   const items=React.useMemo(()=>allItems.filter(i=>!i.userId||!hidden.has(i.userId)),[allItems,hidden]);
   const [nowTimestamp, setNowTimestamp] = useState<number>(() => Date.now());
-  const boardPosts = React.useMemo(() => allPosts.filter(post =>
+  const visiblePosts = React.useMemo(() => allPosts.filter(post =>
     (!post.userId || !hidden.has(post.userId)) &&
     (!post.expiresAt || Date.parse(post.expiresAt) > nowTimestamp)
   ), [allPosts, hidden, nowTimestamp]);
   const [configVisible, showConfig] = useState(false);
-  const config = useGlobalSettings(currentUser?.id);
-  const adminSettings = React.useMemo(() => ({ ...localSettings, ...config.settings }), [localSettings, config.settings]);
+  const device = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
+  const options = React.useMemo(()=>getOptions(config.platforms, device),[config.platforms,device]);
+  const boardPosts=options.board?visiblePosts:[];
+  const viewMode=allowedView(requestedView,options,'list');
+  const update=updateStatus(options,device,nativeApplicationVersion);
+  const mode=entryMode(options,!!currentUser,config.editable);
+  const paused=options.readOnly||options.maintenance;
+  const policyRef=useRef(options);
+  policyRef.current=options;
+  const adminSettings = React.useMemo(() => ({
+    ...localSettings, ...config.settings, customBanners:config.library.images, ...(config.platforms ? {
+      adsEnabled:options.adsEnabled, autoExpireEnabled:options.autoExpireEnabled,
+      accountsEnabled:options.accountsEnabled || config.editable,
+      bannerEnabled:options.bannerEnabled,bannerText:options.bannerText,
+    } : {}),
+  }), [localSettings, config.library.images, config.settings, config.platforms, config.editable, options]);
+  const ads = React.useMemo(()=>({
+    images:adminSettings.customBanners,
+    enabled:(slot:BannerSlotId)=>canAdvertise(slot,adminSettings,config.calendar,nowTimestamp)
+  }),[adminSettings,config.calendar,nowTimestamp]);
+  const adBreak=useAdBreak(config.settings,ads.enabled('list'),currentUser?.id);
+  const fromList=useRef<PostItem|null>(null);
+  const [closedGreeting,closeGreeting]=useState('');
+  const [closedNotice, dismissNotice] = useState('');
+  const noticeKey = JSON.stringify([adminSettings.bannerText,options.start,options.end,options.tone,options.beta,options.bannerColor,options.persistent,adminSettings.bannerEnabled]);
   const settingsRef = useRef(config.settings);
   settingsRef.current = config.settings;
-  const lastRadar = useRef(0);
+  const savedRef=useRef(savedItemIds);
+  savedRef.current=savedItemIds;
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
   const isChatModalVisibleRef = useRef(isChatModalVisible);
   isChatModalVisibleRef.current = isChatModalVisible;
 
   const openChatConversation = useCallback((conversationId: string) => {
+    if(!policyRef.current.chat)return;
     setChatItem(null);
     setChatConversationId(conversationId);
     setDetailItem(null);
@@ -340,11 +381,10 @@ export default function App() {
   const checkAuthAfterSplash = async () => {
     setShowWelcome(false);
     try {
-      const aSettings = await StorageCache.getAdminSettings();
-      if (!aSettings.accountsEnabled) return;
+      if (!policyRef.current.login || !policyRef.current.accountsEnabled || policyRef.current.maintenance || !policyRef.current.guests) return;
       const profile = await AuthService.getUserProfile();
       const isGuest = await AuthService.isGuestMode();
-      if (!profile && !isGuest) {
+      if (!profile && !isGuest && policyRef.current.login && policyRef.current.guests && !policyRef.current.maintenance) {
         setIsLoginModalVisible(true);
       }
     } catch {
@@ -352,8 +392,10 @@ export default function App() {
     }
   };
 
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const showAccountLabel = windowWidth >= 260 + (config.editable ? 44 : 0) + 84 * fontScale;
   const isDesktopWeb = Platform.OS === 'web' && windowWidth >= 800;
+  const showNotice = (options.persistent || closedNotice !== noticeKey) && (config.platforms ? activeNotice(options,nowTimestamp) : !(Platform.OS==='web' && windowWidth >= 800) && adminSettings.bannerEnabled);
 
   // Ekran powitalny: 5 sekund z możliwością wcześniejszego zamknięcia
   useEffect(() => {
@@ -375,6 +417,13 @@ export default function App() {
   const [isAddModalVisible, setIsAddModalVisible] = useState(false);
   const [isAddBoardModalVisible, setIsAddBoardModalVisible] = useState(false);
   const [detailItem, setDetailItem] = useState<PostItem | null>(null);
+  const openFromList=(item:PostItem)=>{fromList.current=item;setDetailItem(item)};
+  const leaveDetail=()=>{
+    const returning=detailItem && fromList.current===detailItem;
+    fromList.current=null;
+    setDetailItem(null);
+    if(returning)void adBreak.request();
+  };
   const [selectedMapItem, setSelectedMapItem] = useState<PostItem | null>(null);
   const itemsRef = useRef<PostItem[]>(items);
 
@@ -384,6 +433,7 @@ export default function App() {
 
   const flushing = useRef<Promise<void> | null>(null);
   const flushPendingSyncQueue = useCallback(async () => {
+    if(policyRef.current.readOnly||policyRef.current.maintenance)return;
     if (!isSupabaseConfigured) return;
     if (flushing.current) return flushing.current;
     const run = async () => {
@@ -410,7 +460,7 @@ export default function App() {
   const applyListingPage = useCallback(async (page: PostItem[], version: number) => {
     const queue = await StorageCache.getPendingSyncQueue();
     if (version !== refreshVersion.current) return;
-    const pending = queue.flatMap(action => action.kind === 'insert_item' ? [action.payload] : []);
+    const pending = queue.flatMap(action => action.kind === 'insert_item' && !action.failed ? [action.payload] : []);
     const next = mergeListingPage(page, pending);
     // An absent ID on a full page may be outside the 100-row window.
     const current = (prev: PostItem | null) =>
@@ -447,7 +497,7 @@ export default function App() {
       setCloudLoadError(itemsRes.error.message);
     }
 
-    if (boardRes.ok && boardRes.data.length > 0) {
+    if (boardRes.ok && version === refreshVersion.current) {
       setBoardPosts(prev => {
         const cached = new Map(prev.map(post => [post.id, post]));
         const next = boardRes.data.map(post => mergeBoardDeadline(post, cached.get(post.id)));
@@ -470,7 +520,7 @@ export default function App() {
     };
     const timer = setInterval(retry, 60_000);
     const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') void retry();
+      if (state === 'active' && !flushing.current) void syncFromCloud();
     });
     return () => { clearInterval(timer); subscription.remove(); };
   }, [syncFromCloud]);
@@ -511,6 +561,7 @@ export default function App() {
   }, []);
 
   const changeDeadline = useCallback(async (item: PostItem, action: Renewal) => {
+    if(policyRef.current.readOnly||policyRef.current.maintenance){Alert.alert('Zmiany są wstrzymane');return false;}
     if (pendingChanges.current.has(item.id)) return false;
     pendingChanges.current.add(item.id);
     try {
@@ -537,6 +588,8 @@ export default function App() {
       return;
     }
     const action = renewalFor(item, Date.now(), adminSettings);
+    const issue=renewalProblem(action,item.extensionCount??0,listingExpiryMs(item,adminSettings.autoExpireHours,adminSettings.autoExpireOddamDays),Date.now(),adminSettings);
+    if(issue){if(Platform.OS==='web')window.alert(issue);else Alert.alert('Termin ogłoszenia',issue);return;}
     if (reminderExpiry && action !== 'extend') {
       Alert.alert('Ogłoszenie wygasło', 'Otwórz szczegóły, aby zdecydować o przywróceniu.');
       return;
@@ -602,55 +655,30 @@ export default function App() {
     };
   }, [adminSettings.extensionHours, handleExtendOddam, handleOpenItemById, openChatConversation]);
 
-  // Supabase Realtime: Radar Skarbów (nowe wystawki)
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
+  const radar=React.useMemo(()=>radarBatch(async events=>{
+    const prefs=neighborhoodSettingsRef.current;
+    const cfg=settingsRef.current;
+    const matches=events.flatMap<{item:PostItem;changed:boolean;distance:number}>(event=>{
+      if(!eventEnabled(event,prefs,cfg,savedRef.current))return [];
+      const {item,changed}=event;
+      if(item.userId&&item.userId===currentUserRef.current?.id)return [];
+      if(changed)return [{item,changed,distance:0}];
+      const result=matchesRadarCriteria(item,prefs,userLocationRef.current,cfg);
+      return result.matches&&result.distanceKm!==null?[{item,changed,distance:result.distanceKm}]:[];
+    });
+    if(!matches.length)return;
+    const key='radar-budget:'+process.env.EXPO_PUBLIC_SUPABASE_URL+':'+(currentUserRef.current?.id??'guest');
+    const sent=JSON.parse(await AsyncStorage.getItem(key)??'[]');
+    const next=radarBudget(sent,cfg,new Date());
+    if(!next)return;
+    await AsyncStorage.setItem(key,JSON.stringify(next));
+    const {item,changed,distance}=matches[matches.length-1];
+    await notifyNewRadarItem(item,distance,changed,matches.length);
+    setNotificationsLog(await StorageCache.getNotifications());
+  }),[]);
+  useEffect(()=>()=>radar.stop(),[radar]);
 
-    const radarChannel = supabase
-      .channel('radar-skarbow-alerts')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'items' },
-        async (payload) => {
-          const row = payload.new as CloudItemRow | undefined;
-          if (!row?.id) return;
-
-          const newItem = mapCloudRowToPostItem(row);
-          const me = currentUserRef.current;
-          if (me && (newItem.userId === me.id)) {
-            return;
-          }
-
-          setItems((prev) => {
-            if (prev.some((it) => it.id === newItem.id)) return prev;
-            const next = [newItem, ...prev];
-            StorageCache.saveCachedItems(next);
-            return next;
-          });
-
-          const match = matchesRadarCriteria(
-            newItem,
-            neighborhoodSettingsRef.current,
-            userLocationRef.current
-          );
-          if (match.matches && match.distanceKm !== null) {
-            const now = new Date();
-            if (!radarAllowed(settingsRef.current, now, lastRadar.current)) return;
-            lastRadar.current = now.getTime();
-            await notifyNewRadarItem(newItem, match.distanceKm);
-            const updatedLog = await StorageCache.getNotifications();
-            setNotificationsLog(updatedLog);
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase?.removeChannel(radarChannel);
-    };
-  }, []);
-
-  const chatUserId = adminSettings.accountsEnabled ? currentUser?.id : undefined;
+  const chatUserId = options.chat && adminSettings.accountsEnabled ? currentUser?.id : undefined;
   useEffect(() => {
     if (!chatUserId) return;
     return ChatRepository.subscribe({ recipientId: chatUserId }, async (conversationId) => {
@@ -894,14 +922,13 @@ export default function App() {
           StorageCache.saveLikedBoardPostIds(cleanLikedBoard);
         }
 
-        setNeighborhoodSettings(nSettings);
+        saveArea(nSettings);
         if (savedCity) setSelectedCity(savedCity);
         setEcoStats(stats);
         setStreakDays(activeStreak);
         setAdminSettings(aSettings);
-        setShowBetaNotice(aSettings.bannerEnabled);
 
-        if (aSettings.accountsEnabled) {
+        {
           const profile = await AuthService.getUserProfile();
           if (isMounted && profile) {
             setCurrentUser(profile);
@@ -960,6 +987,7 @@ export default function App() {
             refreshVersion.current += 1;
             if (payload.eventType === 'INSERT' && payload.new) {
               const inserted = mapCloudRowToPostItem(payload.new as CloudItemRow);
+              radar.push({item:inserted,changed:false},!!settingsRef.current.radarGroup);
               setItems((prev) => {
                 if (prev.some((it) => it.id === inserted.id)) return prev;
                 const next = [inserted, ...prev];
@@ -968,6 +996,8 @@ export default function App() {
               });
             } else if (payload.eventType === 'UPDATE' && payload.new) {
               const updatedItem = mapCloudRowToPostItem(payload.new as CloudItemRow);
+              const previous=itemsRef.current.find(x=>x.id===updatedItem.id);
+              if(previous&&previous.status!==updatedItem.status)radar.push({item:updatedItem,changed:true},!!settingsRef.current.radarGroup);
               applyServerItem(updatedItem);
             } else if (payload.eventType === 'DELETE' && payload.old) {
               const deletedId = (payload.old as { id?: string }).id;
@@ -1025,7 +1055,7 @@ export default function App() {
     return () => {
       isMounted = false;
     };
-  }, [applyServerItem, syncFromCloud]);
+  }, [applyServerItem, syncFromCloud, radar]);
 
   // 4. Śledzenie rzeczywistej liczby aktywnych użytkowników online przez Supabase Presence
   useEffect(() => {
@@ -1083,6 +1113,7 @@ export default function App() {
   }, [currentUser?.id]);
 
   const openAccount = () => {
+    if(!adminSettings.accountsEnabled){Alert.alert('Opcje konta są wyłączone');return;}
     if (currentUser) router.push('/konto/home');
     else setIsLoginModalVisible(true);
   };
@@ -1098,7 +1129,7 @@ export default function App() {
   };
 
   const isItemVisible = (item: PostItem): boolean =>
-    isItemActive(item) && !isAuthorBlocked(item.authorName);
+    isItemActive(item) && !isAuthorBlocked(item.authorName) && !availability(item,config.settings,nowTimestamp).hidden;
 
   // Filter items (status + blocked authors + type + search query + TTL + distance)
   const filteredItems = items.filter((item) => {
@@ -1206,11 +1237,15 @@ export default function App() {
   };
 
   // Handlers
-  const handleAddItem = async (newItem: PostItem): Promise<boolean> => {
+  const handleAddItem = async (newItem: PostItem): Promise<boolean|'review'> => {
+    const reason = publicationError(options,newItem.type,!currentUser);
+    if(reason){Alert.alert('Publikacja wstrzymana',reason); return false;}
     newItem = {...newItem,authorName: currentUser ? publicName || 'Sąsiad' : 'Gość'};
     if (!currentUser) {
       const owned = await StorageCache.getGuestItemTokens();
       const mine = allItems.filter(it => !it.userId && (owned[it.id] || it.editToken));
+      const last=Math.max(0,...mine.map(it=>Date.parse(it.createdAt)||0),Number(await AsyncStorage.getItem('lastGuestPost:'+process.env.EXPO_PUBLIC_SUPABASE_URL))||0);
+      if(Date.now()-last<config.settings.postGapSeconds*1000){Alert.alert('Odczekaj przed publikacją','Odstęp między ogłoszeniami: '+config.settings.postGapSeconds+' s.');return false;}
       if (guestLimitReached(mine, Date.now(), config.settings)) {
         Alert.alert('Limit ogłoszeń gościa', 'Osiągnięto dzienny limit publikacji lub aktywnych ofert.');
         return false;
@@ -1221,7 +1256,8 @@ export default function App() {
       const res = await insertItemToCloud(newItem);
       if (!res.ok) {
         if (res.error.code === 'UPLOAD' || res.error.code === 'VALIDATION') {
-          Alert.alert('Nie można dodać ogłoszenia', res.error.message);
+          if (Platform.OS === 'web') window.alert(res.error.message);
+          else Alert.alert('Nie można dodać ogłoszenia', res.error.message);
           return false;
         }
         if (res.error.code === 'NETWORK') {
@@ -1241,6 +1277,10 @@ export default function App() {
           );
         }
       } else {
+        if(currentUser && config.settings.firstReview){
+          const visible = await fetchSingleItemFromCloud(res.data.id);
+          if(!visible.ok || !visible.data) return 'review';
+        }
         itemToSave = res.data;
       }
     }
@@ -1251,6 +1291,7 @@ export default function App() {
       StorageCache.saveCachedItems(next);
       return next;
     });
+    if(!currentUser)void AsyncStorage.setItem('lastGuestPost:'+process.env.EXPO_PUBLIC_SUPABASE_URL,String(Date.now())).catch(()=>{});
     setSelectedMapItem(itemToSave);
     setDetailItem(itemToSave);
     StorageCache.recordPostCreated()
@@ -1260,46 +1301,57 @@ export default function App() {
   };
 
   const handleVote = async (itemId: string, kind: 'vote_taken' | 'vote_still_there') => {
+    const notify=(title:string,body='')=>{if(Platform.OS==='web')window.alert([title,body].filter(Boolean).join('\n'));else Alert.alert(title,body)};
+    if(!currentUser&&!config.settings.guestVotes){notify('Zaloguj się, aby zagłosować.');return;}
+    if(paused){notify('Tylko do odczytu','Głosowanie jest wstrzymane.');return;}
     if (pendingChanges.current.has(itemId)) return;
     pendingChanges.current.add(itemId);
     try {
       const voterKey = await StorageCache.getVoterKey();
-      const vote = kind === 'vote_taken' ? voteTakenInCloud : voteStillThereInCloud;
-      const result = await vote(itemId, voterKey);
+      let distance:number|undefined;
+      const target=itemsRef.current.find(x=>x.id===itemId);
+      if(kind==='vote_still_there'&&target?.type==='wystawka'){
+        const {status}=await Location.requestForegroundPermissionsAsync();
+        if(status!=='granted'){notify('Włącz lokalizację, aby potwierdzić obecność przedmiotu.');return;}
+        const fix=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.High});
+        distance=distanceInMeters(fix.coords,target.location);
+        if(!Number.isFinite(distance)||distance>config.settings.confirmMeters){notify('Podejdź bliżej przedmiotu','Potwierdzenie jest możliwe w promieniu '+config.settings.confirmMeters+' m.');return;}
+      }
+      const result=kind==='vote_taken'?await voteTakenInCloud(itemId,voterKey):await voteStillThereInCloud(itemId,voterKey,distance);
       if (!result.ok) {
-        if (result.error.code === 'NETWORK') {
+        if (result.error.code === 'NETWORK' && kind==='vote_taken') {
           const queued = await StorageCache.enqueueSyncAction({
             id: `sync-${kind}-${Date.now()}`, kind, itemId, createdAt: new Date().toISOString(),
           });
           if (!queued) {
-            Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
+            notify('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
             return;
           }
-          Alert.alert('Głos oczekuje na synchronizację', 'Status zmieni się po potwierdzeniu przez serwer.');
+          notify('Głos oczekuje na synchronizację', 'Status zmieni się po potwierdzeniu przez serwer.');
         } else {
-          Alert.alert('Nie potwierdzono głosu', result.error.message);
+          notify('Nie potwierdzono głosu', result.error.message);
         }
         return;
       }
 
       const response = await fetchSingleItemFromCloud(itemId);
       if (!response.ok || !response.data) {
-        Alert.alert('Głos przyjęty', 'Nie udało się odświeżyć statusu. Odśwież listę.');
+        notify('Głos przyjęty', 'Nie udało się odświeżyć statusu. Odśwież listę.');
         return;
       }
       const updated = response.data;
       applyServerItem(updated);
       if (updated.status === 'taken') {
-        Alert.alert('Ogłoszenie oznaczone jako zabrane');
+        notify('Ogłoszenie oznaczone jako zabrane');
       } else if (kind === 'vote_taken') {
-        Alert.alert('Głos przyjęty', `Potwierdzenia zabrania: ${updated.takenVotes}/${adminSettings.voteThreshold}`);
+        notify('Głos przyjęty', `Potwierdzenia zabrania: ${updated.takenVotes}/${adminSettings.voteThreshold}`);
       } else {
-        Alert.alert('Głos przyjęty', updated.expiresAt
+        notify('Potwierdzono dostępność', updated.expiresAt
           ? `Termin na serwerze: ${new Date(updated.expiresAt).toLocaleString('pl-PL')}`
           : 'Odświeżono status ogłoszenia.');
       }
     } catch {
-      Alert.alert('Sprawdź połączenie', 'Nie udało się potwierdzić aktualnego statusu.');
+      notify('Nie udało się potwierdzić statusu','Sprawdź połączenie i dostęp do lokalizacji.');
     } finally {
       pendingChanges.current.delete(itemId);
     }
@@ -1310,14 +1362,12 @@ export default function App() {
 
   // Handlers dla Tablicy Ogłoszeń
   const handleAddBoardPost = async (newPost: BoardPost) => {
-    setBoardPosts((prev) => {
-      const next = [newPost, ...prev];
-      StorageCache.saveCachedBoardPosts(next);
-      return next;
-    });
-
+    let queuedOffline=false;
+    const reason=publicationError(options,'board',!currentUser);
+    if(reason){Alert.alert('Publikacja wstrzymana',reason);return false;}
     if (isSupabaseConfigured) {
-      const res = await BoardRepository.insert(newPost);
+      const res = await BoardRepository.insert(newPost); queuedOffline=!res.ok;
+      if (!res.ok && res.error.code !== 'NETWORK'){if(Platform.OS==='web')window.alert(res.error.message);else Alert.alert('Nie opublikowano',res.error.message);return false;}
       if (!res.ok && res.error.code === 'NETWORK') {
         const queued = await StorageCache.enqueueSyncAction({
           id: `sync-board-${Date.now()}-${Math.random()}`,
@@ -1327,13 +1377,21 @@ export default function App() {
         });
         if (!queued) {
           Alert.alert('Nie zapisano operacji', 'Kolejka jest pełna lub pamięć urządzenia jest niedostępna.');
-          return;
+          return false;
         }
       }
     }
+    setBoardPosts((prev) => {
+      const next = [newPost, ...prev];
+      StorageCache.saveCachedBoardPosts(next);
+      return next;
+    });
+
+    return queuedOffline ? 'queued' as const : true;
   };
 
   const handleLikeBoardPost = async (postId: string) => {
+    if(paused){Alert.alert('Tylko do odczytu','Głosowanie jest wstrzymane.');return;}
     const alreadyLiked = likedBoardPostIds.includes(postId);
     const nextLikedIds = alreadyLiked
       ? likedBoardPostIds.filter((id) => id !== postId)
@@ -1426,6 +1484,7 @@ export default function App() {
   };
 
   const handleOpenChat = (item: PostItem | null = null, profile = false) => {
+    if(!options.chat){Alert.alert('Czat jest chwilowo niedostępny');return;}
     setFromProfile(profile);
     if (!adminSettings.accountsEnabled) return;
     if (!currentUser) {
@@ -1442,8 +1501,8 @@ export default function App() {
 
   // Handlery Panelu Administratora
   const handleUpdateAdminSettings = (next: AdminSettings) => {
+    next={...next,customBanners:localSettings.customBanners};
     setAdminSettings(next);
-    setShowBetaNotice(next.bannerEnabled);
     void StorageCache.saveAdminSettings(next).then(saved => {
       if (!saved) Alert.alert('Nie zapisano ustawień', 'Zmiany działają tylko do ponownego uruchomienia aplikacji.');
     });
@@ -1466,6 +1525,7 @@ export default function App() {
   const handleAdminRestoreItem = (itemId: string) => restoreListings(new Set([itemId]));
 
   const archiveListings = async (ids: Set<string>, target: 'archived' | 'taken') => {
+    if(paused){Alert.alert('Zmiany są wstrzymane');return [];}
     const confirmed: string[] = [];
     for (const item of items.filter(it => ids.has(it.id))) {
       if (pendingChanges.current.has(item.id)) continue;
@@ -1529,6 +1589,7 @@ export default function App() {
         return;
       }
     }
+    void syncFromCloud();
     Alert.alert(
       'Zgłoszenie przyjęte 🛡️',
       'Dziękujemy za dbanie o naszą społeczność! Zgłoszenie zostało zarejestrowane i trafiło do panelu moderacji.'
@@ -1633,54 +1694,27 @@ export default function App() {
     });
   };
 
-  const handleAdminUpdateBannerImage = (slotId: BannerSlotId, uri: string | string[] | null) => {
-    const nextBanners = { ...adminSettings.customBanners };
-    if (Array.isArray(uri)) {
-      const valid = uri.filter((u) => typeof u === 'string' && u.trim().length > 0);
-      if (valid.length > 0) {
-        nextBanners[slotId] = valid;
-      } else {
-        delete nextBanners[slotId];
-      }
-    } else if (uri && uri.trim().length > 0) {
-      nextBanners[slotId] = uri.trim();
-    } else {
-      delete nextBanners[slotId];
-    }
-    handleUpdateAdminSettings({
-      ...adminSettings,
-      customBanners: nextBanners,
-    });
-  };
-
-
-
-  const handleAdminResetAllBanners = () => {
-    handleUpdateAdminSettings({
-      ...adminSettings,
-      customBanners: {},
-    });
-  };
-
-  const handleAdminPublishOfficialNotice = (title: string, content: string) => {
+  const handleAdminPublishOfficialNotice = async (title: string, content: string) => {
     const newPost: BoardPost = {
       id: `admin-notice-${Date.now()}`,
       title,
       content,
       tag: 'info',
-      authorName: 'Administrator Śmieciarki',
+      authorName: 'Administrator Wystawki',
+      userId: currentUser?.id,
       locationArea: selectedCity?.name || gpsCityName || 'Cała społeczność',
       createdAt: new Date().toISOString(),
       likesCount: 0,
     };
+    if (!currentUser || !config.editable) return 'Zaloguj się na konto administratora online.';
+    const result = await BoardRepository.insert(newPost);
+    if (!result.ok) return result.error.message;
     setBoardPosts((prev) => {
-      const next = [newPost, ...prev];
-      StorageCache.saveCachedBoardPosts(next);
+      const next = [result.data, ...prev.filter(post => post.id !== result.data.id)];
+      void StorageCache.saveCachedBoardPosts(next);
       return next;
     });
-    if (isSupabaseConfigured) {
-      BoardRepository.insert(newPost).catch(() => {});
-    }
+    return null;
   };
 
   const handleAdminSyncCloud = async (): Promise<number> => {
@@ -1743,7 +1777,7 @@ export default function App() {
   viewModeRef.current = viewMode;
 
   const navigateTabBySwipe = useCallback((direction: 'next' | 'prev') => {
-    const tabOrder: ViewMode[] = ['home', 'map', 'list', 'board', 'saved'];
+    const tabOrder = (['home','map','list','board','saved'] as ViewMode[]).filter(v=>allowedView(v,policyRef.current,'list')===v);
     const currentIdx = tabOrder.indexOf(viewModeRef.current);
     if (currentIdx === -1) return;
 
@@ -1794,6 +1828,8 @@ export default function App() {
 
   if (!fontsLoaded && !fontError) return null;
 
+  const dueItems=items.filter(i=>isItemActive(i)&&availability(i,config.settings,nowTimestamp).due&&
+    ((!!currentUser&&i.userId===currentUser.id)||!!i.editToken||savedItemIds.includes(i.id)));
   const expiringOddamItems = items.filter((item) => {
     if (item.type !== 'oddam' || item.status === 'taken' || item.status === 'archived') return false;
     const isOwned = Boolean(
@@ -1810,7 +1846,7 @@ export default function App() {
     )
   );
   const unreadNotificationsCount =
-    visibleNotifications.filter((notification) => !notification.read).length + expiringOddamItems.length;
+    visibleNotifications.filter((notification) => !notification.read).length + expiringOddamItems.length+dueItems.length;
 
   const openNotificationsModal = () => {
     setNotificationsVisible(true);
@@ -1819,8 +1855,29 @@ export default function App() {
       .catch(() => {});
   };
 
+  const authDialog=<LoginScreenModal
+    key={[options.registration,options.login,options.guests,mode].join('-')}
+    registration={options.registration&&mode!=='maintenance'}
+    guests={options.guests&&mode==='normal'}
+    login={options.login&&options.accountsEnabled}
+    visible={isLoginModalVisible && !currentUser}
+    onClose={()=>setIsLoginModalVisible(false)}
+    onLoginProvider={handleLoginProvider}
+    onLoginSuccess={handleLoginSuccess}
+    onContinueAsGuest={handleContinueAsGuest}
+  />;
+  if(update==='required'&&!config.editable)return <SafeAreaProvider><SafeAreaView style={{flex:1,justifyContent:'center',backgroundColor:'#F0FDF4'}}><UpdateNotice options={options} required refresh={config.refresh}/></SafeAreaView></SafeAreaProvider>;
+  if(mode!=='normal')return <SafeAreaProvider><SafeAreaView style={{flex:1,justifyContent:'center',padding:24,backgroundColor:'#F0FDF4'}}>
+    <View style={{alignSelf:'center',width:'100%',maxWidth:480,padding:24,borderRadius:18,backgroundColor:'white'}}>
+      <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:24,color:'#064E3B'}}>{mode==='maintenance'?'Przerwa techniczna':'Zaloguj się do Wystawki'}</Text>
+      <Text style={{color:'#334155',marginVertical:16,fontSize:16}}>{mode==='maintenance'?options.maintenanceText:'Przeglądanie bez konta jest teraz wyłączone.'}</Text>
+      {!currentUser&&options.accountsEnabled&&options.login&&<TouchableOpacity accessibilityRole="button" onPress={()=>setIsLoginModalVisible(true)}><Text style={{color:'#047857',fontWeight:'700',paddingVertical:12}}>{mode==='maintenance'?'Logowanie administratora':'Otwórz logowanie'}</Text></TouchableOpacity>}
+      {currentUser&&<TouchableOpacity accessibilityRole="button" onPress={()=>void handleSignOut()}><Text style={{color:'#047857',paddingVertical:12}}>Wyloguj się</Text></TouchableOpacity>}
+      <TouchableOpacity accessibilityRole="button" onPress={()=>void config.refresh()}><Text style={{color:'#047857',paddingVertical:12}}>Sprawdź ponownie</Text></TouchableOpacity>
+    </View>{authDialog}<PasswordRecoveryModal/><EmailConfirmationNotice/>
+  </SafeAreaView></SafeAreaProvider>;
   return (
-    <SafeAreaProvider><GlobalSettingsContext.Provider value={config.settings}><DarkMode.Provider value={dark}>
+    <SafeAreaProvider><AvailabilityTime.Provider value={nowTimestamp}><GlobalSettingsContext.Provider value={config.settings}><AdContext.Provider value={ads}><DarkMode.Provider value={dark}>
       <EmailConfirmationNotice />
       <PasswordRecoveryModal />
       <AccountContext.Provider value={{
@@ -1862,6 +1919,10 @@ export default function App() {
                   </View>
 
                   <ScrollView style={{ maxHeight: 300 }}>
+                    {dueItems.map(item=><TouchableOpacity key={'confirm-'+item.id} accessibilityRole="button" style={styles.notifCard} onPress={()=>{close();setDetailItem(item)}}>
+                      <Text style={styles.notifCardTitle}>Czy „{item.title}” nadal stoi?</Text>
+                      <Text style={styles.notifCardBody}>Otwórz ogłoszenie i potwierdź na miejscu. Wymagana odległość do {config.settings.confirmMeters} m.</Text>
+                    </TouchableOpacity>)}
                     {expiringOddamItems.map((item) => {
                       const expired = item.expiresAt
                         ? new Date(item.expiresAt).getTime() <= Date.now()
@@ -1929,7 +1990,7 @@ export default function App() {
                         </View>
                       ))}
 
-                    {expiringOddamItems.length === 0 &&
+                    {dueItems.length===0&&expiringOddamItems.length === 0 &&
                       visibleNotifications.length === 0 &&
                       !items.some((item) => savedItemIds.includes(item.id) && !isItemActive(item)) && (
                         <Text style={{ color: '#64748B', paddingVertical: 12 }}>
@@ -1952,30 +2013,57 @@ export default function App() {
 
         {!isDesktopWeb && (
           <View style={styles.mobileAccountNav}>
+            <View style={styles.mobileBrand}>
+              <Image
+                source={require('./src/assets/web_logo.png')}
+                accessibilityLabel="Wystawka"
+                resizeMode="contain"
+                style={styles.mobileLogo}
+              />
+            </View>
             {config.editable && (
-              <TouchableOpacity style={styles.mobileAccountButton} accessibilityRole="button" accessibilityLabel="Parametry globalne" onPress={() => showConfig(true)}>
-                <MaterialCommunityIcons name="tune" size={24} color="#059669" />
+              <TouchableOpacity style={styles.mobileAccountButton} accessibilityRole="button" accessibilityLabel="Parametry globalne" onPress={() => currentUser?.role==='admin'?setIsAdminModalVisible(true):showConfig(true)}>
+                <MaterialCommunityIcons name="tune" size={24} color={dark ? '#A7F3D0' : '#059669'} />
               </TouchableOpacity>
             )}
-            <TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
-              <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>
-              <AccountAvatar uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
-            </TouchableOpacity>
             <TouchableOpacity style={styles.mobileAccountButton} onPress={() => setViewMode('saved')} accessibilityRole="button" accessibilityLabel="Zapisane">
-              <MaterialCommunityIcons name="heart-outline" size={24} color="#047857" />
+              <MaterialCommunityIcons name="heart-outline" size={24} color={dark ? '#A7F3D0' : '#047857'} />
             </TouchableOpacity>
             <TouchableOpacity style={styles.mobileAccountButton} onPress={openNotificationsModal} accessibilityRole="button" accessibilityLabel="Powiadomienia">
               <View>
-                <MaterialCommunityIcons name="bell-outline" size={24} color="#047857" />
+                <MaterialCommunityIcons name="bell-outline" size={24} color={dark ? '#A7F3D0' : '#047857'} />
                 {unreadNotificationsCount > 0 && <View style={styles.notifBadgeDot} />}
               </View>
             </TouchableOpacity>
+            {adminSettings.accountsEnabled&&<TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
+              {showAccountLabel && <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>}
+              <AccountAvatar name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
+            </TouchableOpacity>}
+          </View>
+        )}
+        {update==='suggested'&&<UpdateNotice options={options} required={false} refresh={config.refresh}/>}
+        {paused&&<Text style={{backgroundColor:'#713F12',padding:10,color:'white',textAlign:'center'}}>{options.maintenance?'Trwa przerwa techniczna · widok edytora':'Tylko do odczytu · publikowanie i zmiany są wstrzymane'}</Text>}
+        {requestedView!==viewMode&&!isDesktopWeb&&<Text style={{color:'#334155',backgroundColor:'#E2E8F0',padding:8}}>Ta sekcja jest niedostępna. Pokazujemy listę ogłoszeń.</Text>}
+        {!!options.welcomeText.trim() && options.welcomeText!==closedGreeting && (
+          <View style={[styles.orangeBanner,{backgroundColor:'#065F46'}]}>
+            <Text style={styles.bannerText}>{options.welcomeText}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Zamknij powitanie" onPress={()=>closeGreeting(options.welcomeText)} hitSlop={10}>
+              <MaterialCommunityIcons name="close" size={22} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        )}
+        {showNotice && (
+          <View style={[styles.orangeBanner,{backgroundColor:noticeColor(options)}]}>
+            <Text style={styles.bannerText}>{config.platforms?noticeText(options):adminSettings.bannerText}</Text>
+            {!options.persistent&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Zamknij komunikat" style={styles.bannerCloseBtn} onPress={()=>dismissNotice(noticeKey)} hitSlop={10}>
+              <MaterialCommunityIcons name="close" size={20} color="#FFFFFF" />
+            </TouchableOpacity>}
           </View>
         )}
         {isDesktopWeb ? (
-          <DesktopWebLayout
-            onOpenConfig={config.editable ? () => showConfig(true) : undefined}
-            items={items.filter((i) => isItemActive(i) && !isAuthorBlocked(i.authorName))}
+          <DesktopWebLayout options={options}
+            onOpenConfig={config.editable ? () => currentUser?.role==='admin'?setIsAdminModalVisible(true):showConfig(true) : undefined}
+            items={items.filter(isItemVisible)}
             boardPosts={boardPosts.filter((p) => !isAuthorBlocked(p.authorName))}
             savedItemIds={savedItemIds}
             savedBoardPostIds={savedBoardPostIds}
@@ -1988,9 +2076,10 @@ export default function App() {
             selectedCity={selectedCity}
             gpsCityName={gpsCityName}
             onOpenCityPicker={() => setIsCityModalVisible(true)}
+            onOpenListDetail={openFromList}
             onOpenDetail={(item) => setDetailItem(item)}
-            onOpenAddModal={() => setIsAddModalVisible(true)}
-            onOpenBoardModal={() => setIsAddBoardModalVisible(true)}
+            onOpenAddModal={() => paused?Alert.alert('Dodawanie ogłoszeń jest wstrzymane'):setIsAddModalVisible(true)}
+            onOpenBoardModal={() => paused||!options.board?Alert.alert('Dodawanie wpisów jest wstrzymane'):setIsAddBoardModalVisible(true)}
             onToggleSaveItem={(item) => handleToggleSaveItem(item.id)}
             onToggleSaveBoardPost={(post) => handleToggleSaveBoardPost(post.id)}
             onStillThere={(itemId) => handleVoteStillThere(itemId)}
@@ -2046,28 +2135,6 @@ export default function App() {
           />
         ) : (
           <>
-            {/* Pomarańczowy pasek informacyjny w stylu Yanosik */}
-            {showBetaNotice && (
-          <View style={styles.orangeBanner}>
-            <TouchableOpacity
-              style={styles.bannerCloseBtn}
-              onPress={() => setShowBetaNotice(false)}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              activeOpacity={0.7}
-            >
-              <MaterialCommunityIcons name="close" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.bannerText}>{adminSettings.bannerText}</Text>
-            <TouchableOpacity
-              style={styles.bannerChevronBtn}
-              onPress={() => setShowBetaNotice(false)}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              activeOpacity={0.7}
-            >
-              <MaterialCommunityIcons name="chevron-right" size={22} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-        )}
 
         {/* Top Header & Filters (widoczne poza pulpitem głównym) */}
         {viewMode !== 'home' && (
@@ -2081,7 +2148,7 @@ export default function App() {
             onSearchChange={handleSearchChange}
             onGoBackToHome={() => setViewMode('home')}
             isDark={dark}
-            adsEnabled={adminSettings.adsEnabled}
+            adsEnabled={ads.enabled(viewMode)}
             customBanners={adminSettings.customBanners}
             bannerIntervalSeconds={adminSettings.bannerIntervalSeconds}
             adPauseSeconds={adminSettings.adPauseSeconds}
@@ -2102,7 +2169,7 @@ export default function App() {
               onOpenSaved={() => setViewMode('saved')}
               onOpenBoard={() => setViewMode('board')}
               onOpenMessages={() => handleOpenChat()}
-              onAddNew={() => setIsAddModalVisible(true)}
+              onAddNew={() => paused?Alert.alert('Dodawanie ogłoszeń jest wstrzymane'):setIsAddModalVisible(true)}
               onOpenDetail={(item) => setDetailItem(item)}
               savedCount={savedItemIds.length + savedBoardPostIds.length}
               wystawkaCount={wystawkaCount}
@@ -2146,7 +2213,7 @@ export default function App() {
               }}
               currentUser={adminSettings.accountsEnabled ? currentUser : null}
               showAuthControls={adminSettings.accountsEnabled}
-              adsEnabled={adminSettings.adsEnabled}
+              adsEnabled={ads.enabled('home')}
               customBanners={adminSettings.customBanners}
               bannerIntervalSeconds={adminSettings.bannerIntervalSeconds}
             adPauseSeconds={adminSettings.adPauseSeconds}
@@ -2265,6 +2332,7 @@ export default function App() {
                         { label: '< 1 km', val: 1 },
                         { label: '< 3 km', val: 3 },
                         { label: '< 5 km', val: 5 },
+                        ...([1,3,5].includes(config.settings.searchKm) ? [] : [{label: config.settings.searchKm+' km', val:config.settings.searchKm}]),
                       ].map((distOpt) => (
                         <TouchableOpacity
                           key={distOpt.val}
@@ -2289,14 +2357,17 @@ export default function App() {
                   </View>
                 </View>
               }
-              renderItem={({ item }) => (
+              renderItem={({ item,index }) => (
+                <>
                 <ItemCard
                   item={item}
                   userCoords={userCoords}
-                  onPress={() => setDetailItem(item)}
+                  onPress={() => openFromList(item)}
                   isSaved={savedItemIds.includes(item.id)}
                   onToggleSave={() => handleToggleSaveItem(item.id)}
                 />
+                {insertAdAfter(index,adminSettings.adEvery)&&<AdStrip slot="list"/>}
+                </>
               )}
               contentContainerStyle={styles.listContent}
               showsVerticalScrollIndicator={false}
@@ -2342,7 +2413,7 @@ export default function App() {
               searchQuery={searchQuery}
               likedPostIds={likedBoardPostIds}
               onLikeToggle={handleLikeBoardPost}
-              onOpenAddPost={() => setIsAddBoardModalVisible(true)}
+              onOpenAddPost={() => paused||!options.board?Alert.alert('Dodawanie wpisów jest wstrzymane'):setIsAddBoardModalVisible(true)}
               savedPostIds={savedBoardPostIds}
               onToggleSavePost={handleToggleSaveBoardPost}
               isRefreshing={isCloudRefreshing}
@@ -2436,9 +2507,9 @@ export default function App() {
             ]}
             onPress={() => {
               if (viewMode === 'board') {
-                setIsAddBoardModalVisible(true);
+                paused||!options.board?Alert.alert('Dodawanie wpisów jest wstrzymane'):setIsAddBoardModalVisible(true);
               } else {
-                setIsAddModalVisible(true);
+                paused?Alert.alert('Dodawanie ogłoszeń jest wstrzymane'):setIsAddModalVisible(true);
               }
             }}
             activeOpacity={0.85}
@@ -2541,7 +2612,7 @@ export default function App() {
         {/* Modals */}
         <AddItemModal
           key={`${autoExpireHours}-${autoExpireOddamDays}`}
-          visible={isAddModalVisible}
+          visible={isAddModalVisible&&!paused}
           onClose={() => setIsAddModalVisible(false)}
           onAddItem={handleAddItem}
           userCoords={gpsCoords}
@@ -2552,7 +2623,7 @@ export default function App() {
         <AddBoardPostModal
           key={adminSettings.boardDays}
           boardDays={adminSettings.boardDays}
-          visible={isAddBoardModalVisible}
+          visible={isAddBoardModalVisible&&options.board&&!paused}
           onClose={() => setIsAddBoardModalVisible(false)}
           onAddPost={handleAddBoardPost}
         />
@@ -2561,7 +2632,8 @@ export default function App() {
           extensionHours={adminSettings.extensionHours}
           item={detailItem}
           visible={!!detailItem}
-          onClose={() => setDetailItem(null)}
+          onDismissListing={leaveDetail}
+          onClose={() => {fromList.current=null;setDetailItem(null)}}
           userCoords={userCoords}
           onVoteStillThere={handleVoteStillThere}
           onVoteTaken={handleVoteTaken}
@@ -2597,24 +2669,16 @@ export default function App() {
           selectedCity={selectedCity}
           onSelectCity={handleSelectCity}
           gpsCityName={gpsCityName}
-          items={items.filter((i) => isItemActive(i) && !isAuthorBlocked(i.authorName))}
+          items={items.filter(isItemVisible)}
         />
 
         {/* Modal Logowania / Rejestracji */}
-        {adminSettings.accountsEnabled && (
-          <LoginScreenModal
-            visible={isLoginModalVisible}
-            onClose={() => setIsLoginModalVisible(false)}
-            onLoginProvider={handleLoginProvider}
-            onLoginSuccess={handleLoginSuccess}
-            onContinueAsGuest={handleContinueAsGuest}
-          />
-        )}
+        {adminSettings.accountsEnabled && authDialog}
 
         {/* Modal czatu sąsiedzkiego o wystawce */}
-        <ItemChatModal
+        <ItemChatModal sendEnabled={options.chatSend&&!paused}
           fromProfile={fromProfile}
-          visible={isChatModalVisible}
+          visible={isChatModalVisible&&options.chat}
           onClose={() => setIsChatModalVisible(false)}
           item={chatItem}
           conversationId={chatConversationId}
@@ -2649,7 +2713,6 @@ export default function App() {
           neighborhoodSettings={neighborhoodSettings}
           adminSettings={adminSettings}
           realOnlineCount={realOnlineCount}
-          onUpdateAdminSettings={handleUpdateAdminSettings}
           onOpenItemDetail={(item) => {
             setIsAdminModalVisible(false);
             setDetailItem(item);
@@ -2663,8 +2726,7 @@ export default function App() {
           onUpdateBoardPost={handleAdminUpdateBoardPost}
           onDeleteBoardPost={handleAdminDeleteBoardPost}
           onToggleBlockAuthor={handleAdminToggleBlockAuthor}
-          onUpdateBannerImage={handleAdminUpdateBannerImage}
-          onResetAllBanners={handleAdminResetAllBanners}
+          legacyBanners={localSettings.customBanners}
           onPublishOfficialNotice={handleAdminPublishOfficialNotice}
           onSyncCloud={handleAdminSyncCloud}
           onResetDemoData={handleAdminResetDemoData}
@@ -2700,13 +2762,15 @@ export default function App() {
         </Modal>
         </SafeAreaView>
       </View>
-    </DarkMode.Provider></GlobalSettingsContext.Provider></SafeAreaProvider>
+    </DarkMode.Provider>{adBreak.modal}</AdContext.Provider></GlobalSettingsContext.Provider></AvailabilityTime.Provider></SafeAreaProvider>
   );
 }
 
 const baseStyles = StyleSheet.create({
-  mobileAccountNav: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', paddingHorizontal: 12, gap: 4, zIndex: 2 },
-  mobileAccountButton: { minWidth: 44, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 6 },
+  mobileAccountNav: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 5, gap: 2, zIndex: 2 },
+  mobileBrand: { marginRight: 'auto', flexShrink: 1, backgroundColor: '#002F34', borderRadius: 10, overflow: 'hidden' },
+  mobileLogo: { width: 78, maxWidth: '100%', height: 50 },
+  mobileAccountButton: { minWidth: 44, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5 },
   mobileAccountLabel: { fontFamily: APP_FONT, color: '#065F46', fontSize: 13 },
   accountOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#0008' },
   accountPanel: { backgroundColor: 'white', width: '100%', maxWidth: 420, padding: 24, borderRadius: 20, gap: 12 },
@@ -2730,7 +2794,7 @@ const baseStyles = StyleSheet.create({
     paddingHorizontal: 14,
     gap: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#E08000',
+    borderBottomColor: 'rgba(0,0,0,0.12)',
     zIndex: 50,
   },
   bannerCloseBtn: {

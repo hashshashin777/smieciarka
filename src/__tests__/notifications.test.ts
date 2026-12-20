@@ -1,9 +1,7 @@
+import { defaults } from '../utils/globalSettings';
+import { radarBudget, radarBatch, eventEnabled, phrasesFrom } from '../utils/radar';
 import { PostItem } from '../types';
-import {
-  NeighborhoodSettings,
-  clampAlertRadiusKm,
-  formatRadiusLabel,
-} from '../services/storageCache';
+import { NeighborhoodSettings, clampAlertRadiusKm, formatRadiusLabel } from '../services/storageCache';
 import { formatRadarSummary, matchesRadarCriteria } from '../services/notifications';
 
 jest.mock('expo-notifications', () => ({
@@ -86,11 +84,10 @@ describe('Radar Skarbów notifications helpers', () => {
     expect(farMatch.matches).toBe(false);
 
     // Kategoria spoza ulubionych
-    const otherCat = matchesRadarCriteria(
-      { ...BASE_ITEM, category: 'ubrania' },
-      settings,
-      { latitude: 52.23, longitude: 21.007 }
-    );
+    const otherCat = matchesRadarCriteria({ ...BASE_ITEM, category: 'ubrania' }, settings, {
+      latitude: 52.23,
+      longitude: 21.007,
+    });
     expect(otherCat.matches).toBe(false);
   });
 
@@ -101,7 +98,64 @@ describe('Radar Skarbów notifications helpers', () => {
         alertsEnabled: true,
         alertRadiusKm: 0.5,
         alertCategories: ['meble', 'elektronika'],
-      })
+      }),
     ).toBe('Promień 500 m • Meble, Elektronika');
+  });
+});
+
+describe('Radar rules', () => {
+  const prefs = {
+    radiusKm: 1,
+    alertsEnabled: true,
+    radarCities: ['krakow', 'warszawa'],
+    radarTerms: phrasesFrom('stół, Rower, rower'),
+  };
+  const item = {
+    ...BASE_ITEM,
+    title: 'Rower',
+    location: { ...BASE_ITEM.location, latitude: 52.2297, longitude: 21.0122 },
+  };
+  it('checks saved places, normalized phrases and admin caps', () => {
+    expect(prefs.radarTerms).toEqual(['stół', 'Rower']);
+    expect(matchesRadarCriteria({ ...item, title: 'STOL' }, prefs, null, defaults).matches).toBe(true);
+    expect(matchesRadarCriteria(item, prefs, null, defaults).matches).toBe(true);
+    expect(matchesRadarCriteria(item, prefs, null, { ...defaults, radarPlaces: 1 }).matches).toBe(false);
+    expect(matchesRadarCriteria(item, prefs, null, { ...defaults, radarPhrases: 1 }).matches).toBe(false);
+  });
+  it('respects disabled switches and saved items', () => {
+    const e = { item, changed: true };
+    expect(eventEnabled(e, prefs, defaults, [item.id])).toBe(true);
+    expect(eventEnabled(e, prefs, defaults, [])).toBe(false);
+    expect(eventEnabled(e, { ...prefs, changeAlerts: false }, defaults, [item.id])).toBe(false);
+    expect(eventEnabled(e, prefs, { ...defaults, radarChanges: 0 }, [item.id])).toBe(false);
+    expect(eventEnabled({ ...e, changed: false }, prefs, { ...defaults, radarNew: 0 }, [])).toBe(false);
+  });
+  it('counts by local day and respects quiet hours', () => {
+    const cfg = { ...defaults, radarDaily: 1 };
+    const noon = new Date(2026, 1, 1, 12);
+    expect(radarBudget([], cfg, noon)).toEqual([+noon]);
+    expect(radarBudget([+noon], cfg, new Date(2026, 1, 1, 15))).toBeNull();
+    expect(radarBudget([+noon], cfg, new Date(2026, 1, 2, 12))).toHaveLength(1);
+    expect(radarBudget([], cfg, new Date(2026, 1, 1, 23))).toBeNull();
+  });
+  it('groups events once per listing and supports immediate alerts', async () => {
+    jest.useFakeTimers();
+    try {
+      const deliver = jest.fn(async () => {});
+      const q = radarBatch(deliver);
+      const event = { item, changed: false };
+      q.push(event, true);
+      q.push(event, true);
+      q.push({ ...event, item: { ...item, id: 'next' } }, true);
+      expect(deliver).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(30000);
+      expect(deliver).toHaveBeenCalledWith([event, { ...event, item: { ...item, id: 'next' } }]);
+      q.push(event, false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(deliver).toHaveBeenCalledTimes(2);
+      q.stop();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

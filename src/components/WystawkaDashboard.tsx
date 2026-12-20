@@ -1,3 +1,7 @@
+import { AdStrip } from './AdStrip';
+import { insertAdAfter } from '../utils/adRules';
+import { useSettings } from '../hooks/useGlobalSettings';
+import {AvailabilityBadge} from './AvailabilityBadge';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
 import {
@@ -117,6 +121,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
   showOnlineBadge = true,
   onOpenAdmin,
 }) => {
+  const cfg = useSettings();
   const styles=useThemeStyles(baseStyles);
   // Pulpit jest zawsze w jasnym motywie (Light Mode)
 
@@ -124,8 +129,11 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
 
   // Rotacja banerów na pulpicie mobilnym (co 3 sekundy)
   const homeBanners = React.useMemo(() => resolveBannerImages('home', customBanners), [customBanners]);
-  const [activeBannerIdx, setActiveBannerIdx] = React.useState(0);
-  const [failedBannerIndices, setFailedBannerIndices] = React.useState<Record<number, boolean>>({});
+  const [bannerCursor, setActiveBannerIdx] = React.useState(0);
+  const activeBannerIdx = bannerCursor % homeBanners.length;
+  const currentBanner = homeBanners[activeBannerIdx];
+  const bannerKey = JSON.stringify(currentBanner);
+  const [failedBanner, setFailedBanner] = React.useState<string>();
 
   React.useEffect(() => {
     if (homeBanners.length <= 1) return;
@@ -320,19 +328,10 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
             }
           >
             <Image
-              source={
-                failedBannerIndices[activeBannerIdx % homeBanners.length]
-                  ? resolveBannerSource('home')
-                  : (homeBanners[activeBannerIdx % homeBanners.length] || resolveBannerSource('home', customBanners))
-              }
+              source={failedBanner === bannerKey ? resolveBannerSource('home') : currentBanner}
               style={styles.adBannerImage}
               resizeMode="cover"
-              onError={() => {
-                setFailedBannerIndices((prev) => ({
-                  ...prev,
-                  [activeBannerIdx % homeBanners.length]: true,
-                }));
-              }}
+              onError={() => setFailedBanner(bannerKey)}
             />
             {homeBanners.length > 1 && (
               <View style={styles.bannerDotsContainer}>
@@ -341,7 +340,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
                     key={idx}
                     style={[
                       styles.bannerDot,
-                      idx === (activeBannerIdx % homeBanners.length) && styles.bannerDotActive,
+                      idx === activeBannerIdx && styles.bannerDotActive,
                     ]}
                   />
                 ))}
@@ -777,8 +776,8 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
               )
             : null;
           return (
+          <React.Fragment key={item.id}>
           <TouchableOpacity
-            key={item.id}
             style={[styles.recentItemBannerWrapper, idx > 0 && { marginTop: 10 }]}
             onPress={() => (onOpenDetail ? onOpenDetail(item) : onOpenList('all'))}
             activeOpacity={0.85}
@@ -814,9 +813,10 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
                 <Text style={styles.recentItemTitle} numberOfLines={1}>
                   {item.title}
                 </Text>
+                <AvailabilityBadge item={item}/>
                 <Text style={styles.recentItemSub} numberOfLines={1}>
                   {item.location.address || 'Sprawdź odległość'}
-                  {distance ? ` • ${distance.formatted}` : ''}
+                  {cfg.showDistance && distance ? ` • ${distance.formatted}` : ''}
                 </Text>
               </View>
               <View style={styles.playArrowCircle}>
@@ -824,6 +824,8 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
               </View>
             </LinearGradient>
           </TouchableOpacity>
+          {insertAdAfter(idx,cfg.adEvery)&&<AdStrip slot="list"/>}
+          </React.Fragment>
           );
         })}
         {displayedItems.length === 0 && (

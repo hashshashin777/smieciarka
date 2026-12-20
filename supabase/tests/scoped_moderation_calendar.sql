@@ -1,0 +1,45 @@
+begin;
+do $$
+declare me uuid; person uuid:=gen_random_uuid(); other_id uuid:=gen_random_uuid();
+ nick text:='K-'||person; result jsonb; rev int; before_cal jsonb; item text:=person::text;
+begin
+ select id into strict me from account_moderation.operators join listing_settings.editors on user_id=id limit 1;
+ insert into auth.users(id) values(person),(other_id);
+ perform set_config('request.jwt.claim.sub',person::text,true);
+ begin perform public.moderation_scope('list','{}');raise exception 'unauthorized';exception when insufficient_privilege then null;end;
+ insert into public.items(id,type,title,description,category,photos,latitude,longitude,status,expires_at,user_id,author_name)
+ values(item,'wystawka','Test K','Opis','inne',array['test'],51.2,22.5,'active',now()+interval '3 hours',person,nick);
+ insert into public.board_posts(id,title,content,tag,author_name,user_id) values(item,'Test K','Treść','info',nick,person);
+ perform set_config('request.jwt.claim.sub',me::text,true);
+ result:=public.moderation_scope('create',jsonb_build_object('name',nick,'scope','items','duration','7d','reason','Test'));
+ if result->>'targetValue' is distinct from person::text then raise exception 'wrong subject';end if;
+ perform set_config('request.jwt.claim.sub',other_id::text,true);
+ set local role authenticated;
+ if exists(select from public.items where id=item) or not exists(select from public.board_posts where id=item) then raise exception 'scope'; end if;
+ reset role;
+ perform set_config('request.jwt.claim.sub',person::text,true);
+ begin update public.items set title='Zmiana' where id=item;raise exception 'write';exception when others then if sqlerrm<>'Account restricted' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',me::text,true);
+ perform public.moderation_scope('revoke',result);
+ perform set_config('request.jwt.claim.sub',other_id::text,true);
+ if not account_private.scope_visible(person,'items') then raise exception 'revoke';end if;
+ insert into public.board_posts(id,title,content,tag,author_name,user_id) values(other_id::text,'Test K2','Treść','info',nick,other_id);
+ perform set_config('request.jwt.claim.sub',me::text,true);
+ begin perform public.moderation_scope('create',jsonb_build_object('name',nick,'scope','board','duration','30d','reason','Test'));raise exception 'ambiguous';exception when others then if sqlerrm<>'ambiguous_author' then raise;end if;end;
+ result:=public.moderation_scope('create',jsonb_build_object('subject',person,'name',nick,'scope','board','duration','30d','reason','Test'));
+ perform set_config('request.jwt.claim.sub','',true);
+ set local role anon;
+ if exists(select from public.board_posts where id=item) or not exists(select from public.board_posts where id=other_id::text) or not exists(select from public.items where id=item) then raise exception 'second scope';end if;
+ reset role;
+ update account_moderation.scoped_blocks set expires_at=now()-interval '1 minute' where id=(result->>'id')::uuid;
+ if not account_private.scope_visible(person,'board') then raise exception 'expiry';end if;
+ perform set_config('request.jwt.claim.sub',me::text,true);
+ select revision,ad_calendar into rev,before_cal from listing_settings.config where singleton;
+ perform public.ad_calendar_save(rev,'map','{"status":"draft","startDate":"2032-02-02"}');
+ perform public.ad_calendar_save(rev+1,'board','{"status":"draft"}');
+ begin perform public.restore_ad_slot(rev+1,rev+1,'map');raise exception 'stale';exception when serialization_failure then null;end;
+ result:=public.restore_ad_slot(rev+2,rev+1,'map');
+ if result->'calendar' is distinct from before_cal||'{"board":{"status":"draft"}}'::jsonb then raise exception 'calendar';end if;
+end $$;
+select 'pass K' result;
+rollback;

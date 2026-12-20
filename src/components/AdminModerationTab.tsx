@@ -1,3 +1,4 @@
+import { SettingLabel } from './SettingLabel';
 import { useSettings } from '../hooks/useGlobalSettings';
 import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -137,7 +138,13 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
   const [boardAreaDraft, setBoardAreaDraft] = useState('');
 
   const [reportsMap, setReportsMap] = useState<Record<string, { count: number; latestReason: string }>>({});
-  const [referenceTime] = useState(() => Date.now());
+  const [referenceTime, setReferenceTime] = useState(() => Date.now());
+  const [subject, setSubject] = useState<string>();
+  const [blockFeedback, setBlockFeedback] = useState('');
+  useEffect(() => {
+    const timer = setInterval(() => setReferenceTime(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Ładowanie zgłoszeń i blokad
   const loadModerationData = async () => {
@@ -154,7 +161,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
       }
       if (blocksRes.ok && blocksRes.data) {
         setStructuredBlocks(blocksRes.data);
-      }
+      } else if (!blocksRes.ok) setBlockFeedback(blocksRes.error.message);
       if (repRes.ok && repRes.data) {
         const map: Record<string, { count: number; latestReason: string }> = {};
         for (const r of repRes.data) {
@@ -182,7 +189,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
         }
         if (blocksRes.ok && blocksRes.data) {
           setStructuredBlocks(blocksRes.data);
-        }
+        } else if (!blocksRes.ok) setBlockFeedback(blocksRes.error.message);
         if (repRes.ok && repRes.data) {
           const map: Record<string, { count: number; latestReason: string }> = {};
           for (const r of repRes.data) {
@@ -207,19 +214,14 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
     });
   }, [structuredBlocks, referenceTime]);
 
-  const blockedSet = useMemo(() => {
-    const set = new Set(blockedAuthors.map((a) => a.toLowerCase().trim()));
-    for (const b of activeStructuredBlocks) {
-      const name = b.targetValue || b.authorName || '';
-      if (name) {
-        set.add(name.toLowerCase().trim());
-      }
-    }
-    return set;
-  }, [blockedAuthors, activeStructuredBlocks]);
-
-  const isAuthorBlocked = (name?: string): boolean =>
-    Boolean(name && blockedSet.has(name.trim().toLowerCase()));
+  const isAuthorBlocked = (id: string | undefined, scope: 'items' | 'board') =>
+    !!id && activeStructuredBlocks.some(b => b.targetValue === id && (b.scope === scope || b.scope === 'all'));
+  const selectAuthor = (name: string, id?: string) => {
+    setSubTab('blocked');
+    setSubject(id);
+    setBlockAuthorDraft(id ? name : '');
+    setBlockFeedback(id ? '' : 'Ta treść nie ma powiązanego konta. Możesz ją moderować osobno.');
+  };
 
   const counts = useMemo(() => {
     let active = 0;
@@ -591,48 +593,32 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
   const handleCreateStructuredBlock = async () => {
     const author = blockAuthorDraft.trim();
     if (!author) {
-      Alert.alert('Brak autora', 'Podaj nazwę użytkownika lub nick do zablokowania.');
+      setBlockFeedback('Wpisz pełny nick użytkownika.');
       return;
     }
 
+    if (isSavingBlock) return;
+    setBlockFeedback('');
     setIsSavingBlock(true);
-    let expiresAt: string | null = null;
-    if (blockDurationDraft === '7d') {
-      expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
-    } else if (blockDurationDraft === '30d') {
-      expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
-    }
-
     const res = await recordAdminBlockInCloud({
-      targetType: 'author_name',
-      targetValue: author,
-      authorName: author,
-      reason: blockReasonDraft,
-      scope: blockScopeDraft,
-      duration: blockDurationDraft,
-      expiresAt,
-      blockedByName: currentActorName,
-      issuedBy: currentActorName,
-    });
-
+      authorName: author, reason: blockReasonDraft, scope: blockScopeDraft, duration: blockDurationDraft,
+    }, subject);
     setIsSavingBlock(false);
-
     if (!res.ok) {
-      Alert.alert('Błąd blokady', res.error?.message || 'Nie udało się zapisać blokady.');
+      setBlockFeedback(res.error.message);
       return;
     }
-
-    // Upewnij się, że autor jest też w prostej liście blockedAuthors
-    if (!blockedAuthors.includes(author)) {
-      onToggleBlockAuthor(author);
-    }
-
+    const expiresAt = res.data.expiresAt;
+    setStructuredBlocks(prev => [res.data, ...prev.filter(b => b.id !== res.data.id)]);
+    setBlockFeedback('Serwer potwierdził blokadę konta ' + author + '.');
+    setSubject(undefined);
+    setBlockAuthorDraft('');
     await recordAdminAuditLogInCloud({
       actorName: currentActorName,
       actorRole: 'moderator',
       action: 'create_block',
       targetType: 'user',
-      targetId: author,
+      targetId: res.data.targetValue,
       details: {
         reason: blockReasonDraft,
         scope: blockScopeDraft,
@@ -641,37 +627,29 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
       },
     });
 
-    setBlockAuthorDraft('');
-    await loadModerationData();
-    Alert.alert('Blokada nałożona 🛡️', `Użytkownik „${author}” został zablokowany.`);
   };
 
   const handleRevokeBlock = async (block: AdminBlockEntry) => {
-    const authorName = block.targetValue || block.authorName || '';
-    const res = await revokeAdminBlockInCloud(block.id, currentActorName);
+    if (isSavingBlock) return;
+    setIsSavingBlock(true);
+    const res = await revokeAdminBlockInCloud(block.id);
+    setIsSavingBlock(false);
     if (!res.ok) {
-      Alert.alert('Błąd', res.error?.message || 'Nie udało się cofnąć blokady.');
+      setBlockFeedback(res.error.message);
       return;
     }
-
-    // Jeśli był na liście prostej, zdejmij
-    if (blockedAuthors.includes(authorName)) {
-      onToggleBlockAuthor(authorName);
-    }
-
+    const authorName = block.authorName || block.targetValue;
+    setStructuredBlocks(prev => prev.filter(b => b.id !== block.id));
+    setBlockFeedback('Serwer potwierdził cofnięcie blokady konta ' + authorName + '.');
     await recordAdminAuditLogInCloud({
       actorName: currentActorName,
       actorRole: 'moderator',
       action: 'revoke_block',
       targetType: 'user',
-      targetId: authorName,
+      targetId: block.targetValue,
       details: { blockId: block.id },
     });
 
-    setStructuredBlocks((prev) =>
-      prev.map((b) => (b.id === block.id ? { ...b, revokedAt: new Date().toISOString() } : b))
-    );
-    Alert.alert('Blokada cofnięta ✅', `Użytkownik „${authorName}” został odblokowany.`);
   };
 
   const openEditItemModal = (item: PostItem) => {
@@ -1030,8 +1008,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                         onPress={() => {
                           const author = matchedItem?.authorName || matchedPost?.authorName;
                           if (author) {
-                            setBlockAuthorDraft(author);
-                            setSubTab('blocked');
+                            selectAuthor(author, matchedItem?.userId ?? matchedPost?.userId);
                           }
                         }}
                       >
@@ -1307,7 +1284,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
 
           {filteredItems.map((item) => {
             const active = isItemActiveCheck(item);
-            const authorBlocked = isAuthorBlocked(item.authorName);
+            const authorBlocked = isAuthorBlocked(item.userId, 'items');
             const isSelected = selectedIds.includes(item.id);
 
             return (
@@ -1457,12 +1434,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                       ]}
                       onPress={() => {
                         const author = item.authorName!.trim();
-                        if (authorBlocked) {
-                          onToggleBlockAuthor(author);
-                        } else {
-                          setBlockAuthorDraft(author);
-                          setSubTab('blocked');
-                        }
+                        selectAuthor(author, item.userId);
                       }}
                     >
                       <MaterialCommunityIcons
@@ -1476,7 +1448,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                           { color: authorBlocked ? '#047857' : '#B45309' },
                         ]}
                       >
-                        {authorBlocked ? 'Odblokuj' : 'Blokuj autora'}
+                        {authorBlocked ? 'Zarządzaj blokadą' : 'Blokuj autora'}
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -1541,7 +1513,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
           </ScrollView>
 
           {filteredBoardPosts.map((post) => {
-            const authorBlocked = isAuthorBlocked(post.authorName);
+            const authorBlocked = isAuthorBlocked(post.userId, 'board');
             return (
               <View key={post.id} style={styles.modCard}>
                 <View style={styles.modCardTop}>
@@ -1578,12 +1550,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                       authorBlocked ? styles.modActionRestore : styles.modActionArchive,
                     ]}
                     onPress={() => {
-                      if (authorBlocked) {
-                        onToggleBlockAuthor(post.authorName);
-                      } else {
-                        setBlockAuthorDraft(post.authorName);
-                        setSubTab('blocked');
-                      }
+                      selectAuthor(post.authorName, post.userId);
                     }}
                   >
                     <MaterialCommunityIcons
@@ -1597,7 +1564,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                         { color: authorBlocked ? '#047857' : '#B45309' },
                       ]}
                     >
-                      {authorBlocked ? 'Odblokuj autora' : 'Blokuj autora'}
+                      {authorBlocked ? 'Zarządzaj blokadą' : 'Blokuj autora'}
                     </Text>
                   </TouchableOpacity>
 
@@ -1626,18 +1593,19 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
         <View>
           {/* Formularz nakładania nowej blokady */}
           <View style={styles.cardBox}>
-            <Text style={styles.sectionHeaderTitle}>Nałóż blokadę na użytkownika</Text>
+            <Text style={styles.sectionHeaderTitle}>Nałóż blokadę na konto</Text>
 
-            <Text style={styles.inputLabel}>Użytkownik / nick:</Text>
+            <SettingLabel style={styles.inputLabel} label="Użytkownik / nick" description="Wpisz pełny nick konta. Gdy kilka osób używa tej samej nazwy, wybierz autora przy jego ogłoszeniu lub wpisie. Blokada dotyczy konta także po zmianie nazwy." />
             <TextInput
               style={styles.urlInput}
               value={blockAuthorDraft}
-              onChangeText={setBlockAuthorDraft}
+              editable={!isSavingBlock}
+              onChangeText={text => { setSubject(undefined); setBlockAuthorDraft(text); setBlockFeedback(''); }}
               placeholder="Wpisz dokładną nazwę autora..."
               placeholderTextColor="#94A3B8"
             />
 
-            <Text style={styles.inputLabel}>Powód blokady:</Text>
+            <SettingLabel style={styles.inputLabel} label="Powód blokady" description="Wybierz przyczynę decyzji. Zostanie zapisana przy blokadzie, aby inni moderatorzy mogli ją sprawdzić." />
             <View style={styles.chipsRowWrap}>
               {(
                 [
@@ -1653,7 +1621,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                   <TouchableOpacity
                     key={reason}
                     style={[styles.smallFilterPill, selected && styles.smallFilterPillActive]}
-                    onPress={() => setBlockReasonDraft(reason)}
+                    disabled={isSavingBlock} onPress={() => setBlockReasonDraft(reason)}
                   >
                     <Text
                       style={[
@@ -1668,7 +1636,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
               })}
             </View>
 
-            <Text style={styles.inputLabel}>Zakres blokady:</Text>
+            <SettingLabel style={styles.inputLabel} label="Zakres blokady" description="Wybierz, gdzie ukryć treści autora przed czytelnikami i zatrzymać nowe publikacje. Pozostałe części aplikacji będą dostępne. Moderatorzy nadal widzą treści." />
             <View style={styles.chipsRowWrap}>
               {(
                 [
@@ -1682,7 +1650,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                   <TouchableOpacity
                     key={sc.id}
                     style={[styles.smallFilterPill, selected && styles.smallFilterPillActive]}
-                    onPress={() => setBlockScopeDraft(sc.id)}
+                    disabled={isSavingBlock} onPress={() => setBlockScopeDraft(sc.id)}
                   >
                     <Text
                       style={[
@@ -1697,13 +1665,13 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
               })}
             </View>
 
-            <Text style={styles.inputLabel}>Czas trwania:</Text>
+            <SettingLabel style={styles.inputLabel} label="Czas trwania" description="Po 7 lub 30 dniach blokada wygaśnie sama. Przy wyborze na stałe dopiero moderator może ją cofnąć." />
             <View style={styles.chipsRowWrap}>
               {(
                 [
                   { id: '7d', label: '7 dni' },
                   { id: '30d', label: '30 dni' },
-                  { id: 'permanent', label: 'Na stałe (Permanent)' },
+                  { id: 'permanent', label: 'Na stałe' },
                 ] as { id: '7d' | '30d' | 'permanent'; label: string }[]
               ).map((dur) => {
                 const selected = blockDurationDraft === dur.id;
@@ -1711,7 +1679,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                   <TouchableOpacity
                     key={dur.id}
                     style={[styles.smallFilterPill, selected && styles.smallFilterPillActive]}
-                    onPress={() => setBlockDurationDraft(dur.id)}
+                    disabled={isSavingBlock} onPress={() => setBlockDurationDraft(dur.id)}
                   >
                     <Text
                       style={[
@@ -1743,7 +1711,13 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
             </TouchableOpacity>
 
             <Text style={styles.blockHint}>
-              Ogłoszenia i wpisy na Tablicy od zablokowanych autorów są automatycznie ukrywane.
+              {subject ? 'Wybrano konto autora treści. Edycja nicku usunie wybór konta.' : 'Blokada obejmuje konto w wybranym zakresie. Nie dotyczy gości.'}
+            </Text>
+            <Text accessibilityLiveRegion="polite" style={styles.blockHint}>{blockFeedback}</Text>
+            <TouchableOpacity accessibilityRole="button" disabled={isSavingBlock} onPress={() => {setBlockFeedback(''); void loadModerationData();}}>
+              <Text style={styles.blockHint}>Odśwież blokady</Text>
+            </TouchableOpacity>
+            <Text style={styles.blockHint}>Cofnięcie działa po potwierdzeniu przez serwer.
             </Text>
           </View>
 
@@ -1757,7 +1731,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
               <View style={styles.modCardTop}>
                 <View style={styles.modBadgeGroup}>
                   <View style={styles.blockedTag}>
-                    <Text style={styles.blockedTagText}>BLOKADA: {b.targetValue || b.authorName}</Text>
+                    <Text style={styles.blockedTagText}>BLOKADA: {b.authorName || b.targetValue} · {b.targetValue.slice(0,8)}</Text>
                   </View>
                   <View style={styles.statusTag}>
                     <Text style={styles.statusTagText}>
@@ -1772,13 +1746,13 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
 
               <Text style={styles.blockReasonLabel}>Powód: {b.reason}</Text>
               <Text style={styles.modSub}>
-                Nałożył: {b.blockedByName || b.issuedBy || 'Admin'} • {formatRelativeTime(b.createdAt)}
+                Nałożył {b.blockedByName || 'Moderator'} {b.blockedById?.slice(0,8)} • {formatRelativeTime(b.createdAt)}
               </Text>
 
               <View style={styles.modActionsRow}>
                 <TouchableOpacity
                   style={[styles.modActionBtn, styles.modActionRestore]}
-                  onPress={() => void handleRevokeBlock(b)}
+                  disabled={isSavingBlock} onPress={() => void handleRevokeBlock(b)}
                 >
                   <MaterialCommunityIcons name="shield-refresh-outline" size={14} color="#047857" />
                   <Text style={[styles.modActionBtnText, { color: '#047857' }]}>
@@ -1792,7 +1766,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
           {/* Pozostałe proste blokady nicków */}
           {blockedAuthors.length > 0 && (
             <View style={{ marginTop: 12 }}>
-              <Text style={styles.inputLabel}>Pozostałe zablokowane nicki ({blockedAuthors.length}):</Text>
+              <Text style={styles.inputLabel}>Starsze ukrycia tylko na tym urządzeniu ({blockedAuthors.length}):</Text>
               {blockedAuthors.map((author) => {
                 const authoredItems = items.filter(
                   (i) => i.authorName?.trim().toLowerCase() === author.toLowerCase()
@@ -1848,7 +1822,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
             </View>
 
             <ScrollView style={styles.editScroll} keyboardShouldPersistTaps="handled">
-              <Text style={styles.inputLabel}>Typ ogłoszenia:</Text>
+              <SettingLabel style={styles.inputLabel} label="Typ ogłoszenia" description="Wybierz znalezisko lub rzecz do oddania. Typ wpływa na sposób odbioru i wymagane zdjęcia." />
               <View style={styles.editChipsRow}>
                 {(['wystawka', 'oddam'] as ItemType[]).map((t) => (
                   <TouchableOpacity
@@ -1868,7 +1842,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                 ))}
               </View>
 
-              <Text style={styles.inputLabel}>Kategoria:</Text>
+              <SettingLabel style={styles.inputLabel} label="Kategoria" description="Określa, w której grupie przedmiotów użytkownicy znajdą ogłoszenie." />
               <View style={styles.editChipsRow}>
                 {CATEGORIES.map((cat) => (
                   <TouchableOpacity
@@ -1888,7 +1862,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                 ))}
               </View>
 
-              <Text style={styles.inputLabel}>Tytuł:</Text>
+              <SettingLabel style={styles.inputLabel} label="Tytuł" description="Nazwa przedmiotu widoczna na liście i w wynikach wyszukiwania." />
               <TextInput
                 style={styles.editInput}
                 value={itemTitleDraft}
@@ -1896,7 +1870,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                 placeholder="Tytuł ogłoszenia"
               />
 
-              <Text style={styles.inputLabel}>Opis:</Text>
+              <SettingLabel style={styles.inputLabel} label="Opis" description="Szczegóły widoczne po otwarciu ogłoszenia. Opisz stan i sposób odbioru." />
               <TextInput
                 style={[styles.editInput, styles.editTextArea]}
                 multiline
@@ -1906,7 +1880,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                 placeholder="Opis przedmiotu"
               />
 
-              <Text style={styles.inputLabel}>Adres / lokalizacja:</Text>
+              <SettingLabel style={styles.inputLabel} label="Adres / lokalizacja" description="Zmień opis miejsca widoczny dla czytelników. Nie wpisuj prywatnego adresu bez zgody właściciela." />
               <TextInput
                 style={styles.editInput}
                 value={itemAddressDraft}
@@ -1914,7 +1888,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                 placeholder="Np. ul. Lipowa 12, Lublin"
               />
 
-              <Text style={styles.inputLabel}>Autor:</Text>
+              <SettingLabel style={styles.inputLabel} label="Autor" description="Nazwa wyświetlana przy ogłoszeniu. Zmiana podpisu nie przenosi ogłoszenia na inne konto." />
               <TextInput
                 style={styles.editInput}
                 value={itemAuthorDraft}
@@ -1922,7 +1896,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                 placeholder="Nazwa autora"
               />
 
-              <Text style={styles.inputLabel}>Kontakt:</Text>
+              <SettingLabel style={styles.inputLabel} label="Kontakt" description="Informacje o sposobie kontaktu widoczne przy ogłoszeniu. Publikuj tylko dane udostępnione za zgodą." />
               <TextInput
                 style={styles.editInput}
                 value={itemContactDraft}
@@ -1965,7 +1939,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
             </View>
 
             <ScrollView style={styles.editScroll} keyboardShouldPersistTaps="handled">
-              <Text style={styles.inputLabel}>Tag wpisu:</Text>
+              <SettingLabel style={styles.inputLabel} label="Tag wpisu" description="Określa rodzaj wpisu i pomaga znaleźć go po wybraniu filtra na tablicy." />
               <View style={styles.editChipsRow}>
                 {BOARD_TAGS.map((t) => (
                   <TouchableOpacity
@@ -1985,14 +1959,14 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                 ))}
               </View>
 
-              <Text style={styles.inputLabel}>Tytuł wpisu:</Text>
+              <SettingLabel style={styles.inputLabel} label="Tytuł wpisu" description="Nagłówek widoczny na tablicy. Podsumuj w nim temat wpisu." />
               <TextInput
                 style={styles.editInput}
                 value={boardTitleDraft}
                 onChangeText={setBoardTitleDraft}
               />
 
-              <Text style={styles.inputLabel}>Treść:</Text>
+              <SettingLabel style={styles.inputLabel} label="Treść" description="Tekst, który użytkownicy przeczytają na tablicy po zapisaniu zmian." />
               <TextInput
                 style={[styles.editInput, styles.editTextArea]}
                 multiline
@@ -2001,14 +1975,14 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
                 onChangeText={setBoardContentDraft}
               />
 
-              <Text style={styles.inputLabel}>Autor:</Text>
+              <SettingLabel style={styles.inputLabel} label="Autor" description="Podpis wyświetlany pod wpisem. Zmiana podpisu nie zmienia właściciela konta." />
               <TextInput
                 style={styles.editInput}
                 value={boardAuthorDraft}
                 onChangeText={setBoardAuthorDraft}
               />
 
-              <Text style={styles.inputLabel}>Okolica / dzielnica:</Text>
+              <SettingLabel style={styles.inputLabel} label="Okolica / dzielnica" description="Nazwa miejsca, którego dotyczy wpis. Pomaga czytelnikom rozpoznać swoją okolicę." />
               <TextInput
                 style={styles.editInput}
                 value={boardAreaDraft}

@@ -3,6 +3,7 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { DarkMode } from '../hooks/useThemeStyles';
 
 const views = [
+  { tab: 'all', label: 'Ogłoszenia', icon: 'format-list-bulleted' },
   { tab: 'map', label: 'Widok mapy', icon: 'map-outline' },
   { tab: 'board', label: 'Tablica sąsiedzka', icon: 'bulletin-board' },
 ] as const;
@@ -17,7 +18,9 @@ export function ListingsMenu({ activeTab, onSelect }: Props) {
   const dark = useContext(DarkMode);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const selected = open || ['all', 'oddam', 'wystawka'].includes(activeTab);
+  const current = views.find(view => view.tab === activeTab);
+  const other: Record<string, string> = { wystawka: 'Wystawki uliczne', oddam: 'Do oddania', saved: 'Zapisane', chat: 'Czat' };
+  const selected = open || !!current || activeTab === 'oddam' || activeTab === 'wystawka';
 
   useEffect(() => {
     if (!open) return;
@@ -78,8 +81,8 @@ export function ListingsMenu({ activeTab, onSelect }: Props) {
         aria-controls={open ? 'listings-views' : undefined}
         onClick={() => setOpen(value => !value)}
       >
-        <MaterialCommunityIcons name="format-list-bulleted" size={24} color={selected ? '#102B25' : '#FFFFFF'} aria-hidden />
-        Ogłoszenia
+        <MaterialCommunityIcons name={current?.icon ?? 'menu'} size={24} color={selected ? '#102B25' : '#FFFFFF'} aria-hidden />
+        {current?.label ?? other[activeTab] ?? 'Ogłoszenia'}
         <span className="listings-arrow" aria-hidden><MaterialCommunityIcons name="chevron-down" size={18} color={selected ? '#102B25' : '#FFFFFF'} /></span>
       </button>
       {open && (

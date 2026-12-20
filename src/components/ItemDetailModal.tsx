@@ -1,3 +1,5 @@
+import { BookingPanel } from './BookingPanel';
+import {AvailabilityBadge} from './AvailabilityBadge';
 import { useSettings } from '../hooks/useGlobalSettings';
 import { listingExpiryMs } from '../utils/listingExpiry';
 import {useThemeStyles} from '../hooks/useThemeStyles';
@@ -27,6 +29,7 @@ interface ItemDetailModalProps {
   item: PostItem | null;
   visible: boolean;
   onClose: () => void;
+  onDismissListing?: () => void;
   userCoords?: { latitude: number; longitude: number } | null;
   onVoteStillThere: (itemId: string) => void | Promise<void>;
   onVoteTaken: (itemId: string) => void | Promise<void>;
@@ -48,6 +51,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   item,
   visible,
   onClose,
+  onDismissListing=onClose,
   userCoords,
   onVoteStillThere,
   onVoteTaken,
@@ -71,7 +75,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   const globalConfig = useSettings();
   const [isOwner, setIsOwner] = useState(false);
 
-  useWebModalEscape(visible, onClose);
+  useWebModalEscape(visible, onDismissListing);
 
   useEffect(() => {
     let isMounted = true;
@@ -214,13 +218,13 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
         setNowMs(Date.now());
         setFailedPhotos({});
       }}
-      onRequestClose={onClose}
+      onRequestClose={onDismissListing}
     >
       <SafeAreaView style={styles.safeArea}>
         {/* Top bar with close, share, and save buttons */}
         <View style={styles.topBar}>
           <TouchableOpacity
-            onPress={onClose}
+            onPress={onDismissListing}
             style={styles.closeBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             accessibilityLabel="Zamknij"
@@ -339,6 +343,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
             </View>
 
             <Text style={styles.title}>{item.title}</Text>
+            <AvailabilityBadge item={item}/>
 
             {/* Licznik czasu ważności dla "Oddam za darmo" */}
             {!isWystawka && (
@@ -395,7 +400,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                     : publicPickupAddress || 'Przybliżony obszar odbioru'}
                 </Text>
                 <Text style={styles.locationSub}>
-                  {distance ? `${distance.formatted} • ` : ''}
+                  {globalConfig.showDistance && distance ? `${distance.formatted} • ` : ''}
                   {isWystawka
                     ? 'Dokładny punkt na chodniku'
                     : publicPickupAddress
@@ -483,7 +488,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   </Text>
                 </View>
                 <Text style={styles.statusBoxDesc}>
-                  Potwierdź, jeśli przedmiot nadal jest na miejscu.
+                  Potwierdź w odległości do {globalConfig.confirmMeters} m. Sprawdzimy GPS i wyślemy tylko odległość.
                 </Text>
                 <View style={styles.voteRow}>
                   <TouchableOpacity
@@ -522,6 +527,10 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
               </View>
             )}
 
+            {visible && !isWystawka && accountsEnabled && item.userId && item.status==='active' && !countdown.isExpired && (
+              currentUser ? <BookingPanel key={item.id+currentUser.id} id={item.id} onDone={onClose}/> :
+              globalConfig.bookingOn===1 && <Text>Zaloguj się, aby zarezerwować ten przedmiot.</Text>
+            )}
             {/* Przycisk czatu / wiadomości o wystawce (Konta służą do wiadomości) */}
             <TouchableOpacity
               style={styles.chatActionBtn}

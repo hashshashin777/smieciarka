@@ -1,3 +1,4 @@
+import {AvailabilityBadge} from './AvailabilityBadge';
 import { useSettings } from '../hooks/useGlobalSettings';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React from 'react';
@@ -90,7 +91,7 @@ const ItemCardComponent: React.FC<ItemCardProps> = ({
         )}
 
         {/* Distance Badge on top of image */}
-        {distance && (
+        {globalConfig.showDistance === 1 && distance && (
           <View style={styles.distanceBadge}>
             <MaterialCommunityIcons name="map-marker-distance" size={12} color="#FFFFFF" />
             <Text style={styles.distanceText}>{distance.formatted}</Text>
@@ -111,6 +112,7 @@ const ItemCardComponent: React.FC<ItemCardProps> = ({
           </Text>
         </View>
 
+        <AvailabilityBadge item={item}/>
         <Text style={styles.description} numberOfLines={2}>
           {item.description}
         </Text>

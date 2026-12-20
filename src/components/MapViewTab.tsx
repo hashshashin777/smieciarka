@@ -1,3 +1,4 @@
+import { useSettings } from '../hooks/useGlobalSettings';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useRef, useEffect } from 'react';
 import {
@@ -65,6 +66,7 @@ export const MapViewTab: React.FC<MapViewTabProps> = ({
   gpsCityName = null,
   onOpenCityPicker,
 }) => {
+  const cfg = useSettings();
   const styles=useThemeStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const mapRef = useRef<any>(null);
@@ -113,7 +115,7 @@ export const MapViewTab: React.FC<MapViewTabProps> = ({
   // Klastrowanie przestrzenne (Spatial Grid Clustering) zależne od zoomu mapy
   const clusters = React.useMemo(() => {
     // Jeśli użytkownik jest bardzo blisko (zoom wysoki), pokazujemy pojedyncze markery
-    if (region.latitudeDelta < 0.02) {
+    if (!cfg.clusterPins || region.latitudeDelta < 0.02) {
       return items.map((item) => ({
         id: item.id,
         isCluster: false,
@@ -152,7 +154,7 @@ export const MapViewTab: React.FC<MapViewTabProps> = ({
         count,
       };
     });
-  }, [items, region.latitudeDelta]);
+  }, [items, region.latitudeDelta, cfg.clusterPins]);
 
   const handleClusterPress = (cluster: { latitude: number; longitude: number; count: number }) => {
     if (mapRef.current) {
@@ -344,7 +346,7 @@ export const MapViewTab: React.FC<MapViewTabProps> = ({
                     {selectedItem.type === 'wystawka' ? 'WYSTAWKA' : 'ODDAM'}
                   </Text>
                 </View>
-                {userCoords && (
+                {cfg.showDistance === 1 && userCoords && (
                   <Text style={styles.previewDistance}>
                     {calculateDistance(
                       userCoords.latitude,

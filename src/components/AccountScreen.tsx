@@ -1,3 +1,4 @@
+import { AccountAvatar } from './AccountAvatar';
 import React, { createContext, useContext, useEffect, useState } from "react";
 import {
   Image,
@@ -379,14 +380,7 @@ function Panel({ page, ctx }: { page: Section; ctx: Context }) {
         accessibilityLabel="Zmień zdjęcie"
         onPress={() => go("avatar")}
       >
-        {avatar ? (
-          <Image
-            source={{ uri: avatar }}
-            style={{ width: 110, height: 110, borderRadius: 55 }}
-          />
-        ) : (
-          <Icon name="account-circle" color={ink} size={110} />
-        )}
+        <AccountAvatar uri={avatar} name={safeName} size={110} color={ink}/>
         {!publicView && (
           <View
             style={{
