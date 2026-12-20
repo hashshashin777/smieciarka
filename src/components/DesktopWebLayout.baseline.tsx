@@ -164,7 +164,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
               activeOpacity={0.8}
             >
               <Image
-                source={require('../assets/web_logo.webp')}
+                source={require('../assets/web_logo_optimized.webp')}
                 style={styles.webLogoImage}
                 resizeMode="contain"
               />
@@ -913,7 +913,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
             <View style={styles.footerCol}>
               <View style={{ marginBottom: 12 }}>
                 <Image
-                  source={require('../assets/web_logo.webp')}
+                  source={require('../assets/web_logo_optimized.webp')}
                   style={{ width: 155, height: 50 }}
                   resizeMode="contain"
                 />
