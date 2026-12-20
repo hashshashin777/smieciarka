@@ -7,6 +7,8 @@ import { useSettings } from '../hooks/useGlobalSettings';
 
 type Booking = {
   phase: 'free' | 'waiting' | 'accepted' | 'done';
+  queued?: number;
+  position?: number;
   ticket?: string;
   deadline?: string;
   owner: boolean;
@@ -86,10 +88,26 @@ export function BookingPanel({ id, onDone }: { id: string; onDone: () => void })
       <Text style={styles.white}>{check && confirm === op ? 'Potwierdź decyzję' : label}</Text>
     </TouchableOpacity>
   );
-  if (b?.phase === 'free' && !cfg.bookingOn && !b.late) return null;
+  if (!error && !b?.position && b?.phase === 'free' && !cfg.bookingOn && !b.late) return null;
   return (
     <View style={styles.box}>
       <Text style={styles.title}>Rezerwacja „Oddam”</Text>
+      {!error && b && typeof b.queued === 'number' && (
+        <>
+          {b.queued > 0 && <Text>W kolejce: {b.queued}</Text>}
+          {!!b.position ? (
+            <>
+              <Text>Twoje miejsce w kolejce: {b.position}. Sprawdź tutaj, czy autor przyjął rezerwację.</Text>
+              {button('Opuść kolejkę', 'leave')}
+            </>
+          ) : !b.owner && !b.mine && !!cfg.bookingOn && (b.phase === 'waiting' || b.phase === 'accepted') && (
+            <>
+              <Text>Po zwolnieniu miejsca prośba trafi do autora. Osoby z blokadą lub wykorzystanym limitem są pomijane.</Text>
+              {button('Dołącz do kolejki', 'join')}
+            </>
+          )}
+        </>
+      )}
       {!!error && (
         <Text accessibilityRole="alert" style={{ color: '#9F1239' }}>
           {error}
