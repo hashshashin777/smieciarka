@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { bookingTime } from '../utils/availability';
+import { AvailabilityTime } from './AvailabilityBadge';
 import { supabase } from '../services/supabase';
 import { useSettings } from '../hooks/useGlobalSettings';
 
@@ -24,6 +26,7 @@ const date = (v?: string) => (v ? new Date(v).toLocaleString('pl-PL') : '');
 
 export function BookingPanel({ id, onDone }: { id: string; onDone: () => void }) {
   const cfg = useSettings();
+  const now = React.useContext(AvailabilityTime);
   const [b, set] = useState<Booking>();
   const [busy, wait] = useState(false);
   const [error, tell] = useState('');
@@ -66,6 +69,13 @@ export function BookingPanel({ id, onDone }: { id: string; onDone: () => void })
       clearInterval(tick);
     };
   }, [run]);
+  useEffect(() => {
+    const delay = Date.parse(b?.deadline || '') - Date.now();
+    if (!(delay > 0 && delay < 2147483000)) return;
+    const timer = setTimeout(() => void run(), delay + 250);
+    return () => clearTimeout(timer);
+  }, [b?.deadline, run]);
+
   const button = (label: string, op: string, ticket = b?.ticket, check = false) => (
     <TouchableOpacity
       accessibilityRole="button"
@@ -86,7 +96,7 @@ export function BookingPanel({ id, onDone }: { id: string; onDone: () => void })
         </Text>
       )}
       {!b && busy && <Text>Sprawdzam dostępność…</Text>}
-      {b?.phase === 'free' &&
+      {!error && b?.phase === 'free' &&
         !!cfg.bookingOn &&
         (b.owner ? (
           <Text>Brak aktywnej rezerwacji.</Text>
@@ -101,11 +111,11 @@ export function BookingPanel({ id, onDone }: { id: string; onDone: () => void })
             {button('Poproś o rezerwację', 'reserve')}
           </>
         ))}
-      {b && (b.phase === 'waiting' || b.phase === 'accepted') && (
+      {!error && b && (b.phase === 'waiting' || b.phase === 'accepted') && (
         <>
           <Text>
             {b.phase === 'waiting' ? 'Oczekuje na odpowiedź autora' : 'Zarezerwowano'} · termin{' '}
-            {date(b.deadline)}
+            {date(b.deadline)} · {bookingTime(b.deadline, now)}
           </Text>
           {!!b.ticket && (
             <Text>Numer {b.ticket.slice(0, 8)} · podaj go w rozmowie z drugą osobą, aby ustalić odbiór.</Text>
@@ -115,7 +125,7 @@ export function BookingPanel({ id, onDone }: { id: string; onDone: () => void })
           {(b.owner || b.mine) && button('Anuluj rezerwację', 'cancel', b.ticket, true)}
         </>
       )}
-      {b?.owner && !!b.late && (
+      {!error && b?.owner && !!b.late && (
         <>
           <Text>
             Minął termin odbioru nr {b.late.slice(0, 8)} ({date(b.lateAt)}). Po {cfg.missLimit} zgłoszeniach

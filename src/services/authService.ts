@@ -205,7 +205,7 @@ export const AuthService = {
 
     try {
       const redirectTo = Platform.OS === 'web' ? window.location.origin + '/' : makeRedirectUri({
-        scheme: 'wystawka',
+        scheme: process.env.EXPO_PUBLIC_APP_VARIANT === 'preview' ? 'wystawka-test' : 'wystawka',
         path: 'auth/callback',
       });
 

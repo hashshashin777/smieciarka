@@ -3,7 +3,7 @@ name: Build iOS IPA for Sideloadly
 on:
   workflow_dispatch:
   push:
-    branches: [ master, main, codex/mobile-test-275 ]
+    branches: [ master, main ]
 
 jobs:
   build-ipa:
@@ -28,7 +28,12 @@ jobs:
           const fs = require('node:fs');
           const test = require('./eas.json').build.preview.env;
           const preview = process.env.PREVIEW === 'true';
-          const config = preview ? test : process.env;
+          const prod = require('./eas.json').build.production.env;
+          const config = preview ? test : prod;
+          if (!preview && Object.keys(prod).some(k => process.env[k] && process.env[k] !== prod[k])) {
+            throw Error('Production variables disagree with the release profile');
+          }
+          if (preview) fs.appendFileSync(process.env.GITHUB_ENV, 'EXPO_PUBLIC_APP_VARIANT=preview\n');
           const url = config.EXPO_PUBLIC_SUPABASE_URL;
           const key = config.EXPO_PUBLIC_SUPABASE_ANON_KEY;
           if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url) ||
@@ -48,9 +53,11 @@ jobs:
 
       - name: Build Archive (Unsigned)
         run: |
+          workspace=(ios/*.xcworkspace)
+          scheme=$(basename "${workspace[0]}" .xcworkspace)
           xcodebuild archive \
-            -workspace ios/WystawkaZeroWaste.xcworkspace \
-            -scheme WystawkaZeroWaste \
+            -workspace "${workspace[0]}" \
+            -scheme "$scheme" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/smieciarka.xcarchive \
