@@ -698,112 +698,41 @@ export async function fetchAdminAuditLogInCloud(
 // ==========================================
 // 🚫 BLOKADY ADMINISTRACYJNE (ADM-05)
 // ==========================================
-export async function recordAdminBlockInCloud(
-  block: Omit<AdminBlockEntry, 'id' | 'createdAt'>
-): Promise<AppResult<AdminBlockEntry>> {
-  const newBlock: AdminBlockEntry = {
-    id: `block-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    ...block,
-    createdAt: new Date().toISOString(),
-  };
-
-  const localBlocks = await StorageCache.getAdminBlocks();
-  await StorageCache.saveAdminBlocks([newBlock, ...localBlocks]);
-
-  if (!supabase || !isSupabaseConfigured) {
-    return ok(newBlock);
-  }
-
+async function scopeRequest<T>(action_name: string, details: Record<string, unknown>, valid: (value: T) => boolean): Promise<AppResult<T>> {
+  if (!supabase || !isSupabaseConfigured) return fail('NOT_CONFIGURED', 'Blokady wymagają połączenia z serwerem.');
   try {
-    const { error } = await supabase.from('admin_blocks').insert({
-      id: newBlock.id,
-      target_type: newBlock.targetType,
-      target_value: newBlock.targetValue,
-      reason: newBlock.reason,
-      scope: newBlock.scope,
-      expires_at: newBlock.expiresAt || null,
-      blocked_by_name: newBlock.blockedByName,
-      blocked_by_id: newBlock.blockedById || null,
-      created_at: newBlock.createdAt,
-    });
-
+    const { data, error } = await supabase.rpc('moderation_scope', { action_name, details });
     if (error) {
-      return ok(newBlock);
+      const messages: Record<string, string> = {
+        ambiguous_author: 'Kilka kont używa tego nicku. Wybierz autora przy jego ogłoszeniu lub wpisie.',
+        unknown_author: 'Nie znaleziono konta. Sprawdź nick lub wybierz autora przy jego treści.',
+        protected_author: 'To konto jest chronione.',
+        inactive_block: 'Blokada już nie obowiązuje. Odśwież listę.',
+        scope_overlap: 'To konto ma już blokadę w tym zakresie. Sprawdź listę aktywnych blokad.',
+      };
+      return fail('VALIDATION', messages[error.message] || 'Serwer odmówił operacji. Sprawdź uprawnienia moderatora.');
     }
-
-    return ok(newBlock);
+    if (data != null && valid(data)) return ok(data);
   } catch {
-    return ok(newBlock);
+    return fail('NETWORK', 'Brak potwierdzenia serwera. Odśwież listę przed ponowieniem.');
   }
+  return fail('NETWORK', 'Nie udało się potwierdzić operacji na serwerze.');
 }
 
-export async function fetchAdminBlocksInCloud(): Promise<AppResult<AdminBlockEntry[]>> {
-  const localBlocks = await StorageCache.getAdminBlocks();
+const confirmedBlock = (b: AdminBlockEntry) => !!b?.id && b.targetType === 'user_id' && !!b.targetValue;
 
-  if (!supabase || !isSupabaseConfigured) {
-    return ok(localBlocks);
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from('admin_blocks')
-      .select('*')
-      .is('revoked_at', null)
-      .order('created_at', { ascending: false });
-
-    if (error || !data) {
-      return ok(localBlocks);
-    }
-
-    const mapped: AdminBlockEntry[] = data.map((row: any) => ({
-      id: row.id,
-      targetType: row.target_type,
-      targetValue: row.target_value,
-      reason: row.reason,
-      scope: row.scope,
-      expiresAt: row.expires_at || null,
-      blockedByName: row.blocked_by_name,
-      blockedById: row.blocked_by_id || null,
-      createdAt: row.created_at,
-      revokedAt: row.revoked_at || null,
-      revokedByName: row.revoked_by_name || null,
-    }));
-
-    return ok(mapped);
-  } catch {
-    return ok(localBlocks);
-  }
+export function recordAdminBlockInCloud(block: Pick<AdminBlockEntry, 'authorName' | 'reason' | 'duration' | 'scope'>, subject?: string) {
+  return scopeRequest<AdminBlockEntry>('create', {
+    name: block.authorName, subject, reason: block.reason, duration: block.duration, scope: block.scope,
+  }, confirmedBlock);
 }
 
-export async function revokeAdminBlockInCloud(
-  blockId: string,
-  revokedByName: string
-): Promise<AppResult<void>> {
-  const localBlocks = await StorageCache.getAdminBlocks();
-  const updated = localBlocks.map((b) =>
-    b.id === blockId
-      ? { ...b, revokedAt: new Date().toISOString(), revokedByName }
-      : b
-  );
-  await StorageCache.saveAdminBlocks(updated);
+export function fetchAdminBlocksInCloud() {
+  return scopeRequest<AdminBlockEntry[]>('list', {}, data => Array.isArray(data) && data.every(confirmedBlock));
+}
 
-  if (!supabase || !isSupabaseConfigured) {
-    return ok(undefined);
-  }
-
-  try {
-    await supabase
-      .from('admin_blocks')
-      .update({
-        revoked_at: new Date().toISOString(),
-        revoked_by_name: revokedByName,
-      })
-      .eq('id', blockId);
-
-    return ok(undefined);
-  } catch {
-    return ok(undefined);
-  }
+export function revokeAdminBlockInCloud(id: string) {
+  return scopeRequest<boolean>('revoke', { id }, data => data === true);
 }
 
 // ==========================================

@@ -144,7 +144,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   const results = React.useRef<HTMLElement>(null);
   const {width: navWidth} = useWindowDimensions();
   const compact = navWidth < 1140;
-  const logoHeight = compact ? 48 : 64.8;
+  const logoHeight = (compact ? 48 : 64.8) * 1.1;
   const linkStyle = compact ? [styles.navLink, { paddingHorizontal: 7 }] : styles.navLink;
   const [requestedTab, setActiveTab] = useState<DesktopTab>('map');
   const activeTab=allowedView(requestedTab,options,'all');
@@ -1519,8 +1519,8 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 <Image
                   source={require('../assets/web_logo.webp')}
                   style={{
-                    width: 86,
-                    height: 56,
+                    width: 94.6,
+                    height: 61.6,
                   }}
                   resizeMode="contain"
                 />

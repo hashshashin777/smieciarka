@@ -63,7 +63,7 @@ interface AdminPanelModalProps {
   onDeleteBoardPost: (postId: string) => void;
   onToggleBlockAuthor: (authorName: string) => void;
   legacyBanners: CustomBannerImages;
-  onPublishOfficialNotice: (title: string, content: string) => void;
+  onPublishOfficialNotice: (title: string, content: string) => Promise<string | null>;
   onSyncCloud: () => Promise<number>;
   onResetDemoData: () => void;
   onClearCache: () => Promise<void>;
@@ -252,17 +252,32 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     onClose();
   };
 
-  const handlePublishNotice = () => {
+  const [publishing, setPublishing] = useState(false);
+  const [noticeMessage, setNoticeMessage] = useState('');
+  const handlePublishNotice = async () => {
+    if (publishing) return;
     const titleClean = noticeTitle.trim();
     const contentClean = noticeContent.trim();
     if (!titleClean || !contentClean) {
-      Alert.alert('Uzupełnij pola', 'Podaj tytuł i treść ogłoszenia urzędowego.');
+      setNoticeMessage('Podaj tytuł i treść komunikatu.');
       return;
     }
-    onPublishOfficialNotice(titleClean, contentClean);
-    setNoticeTitle('');
-    setNoticeContent('');
-    Alert.alert('Opublikowano wpis ✅', 'Komunikat administratora pojawił się na Tablicy sąsiedzkiej.');
+    setPublishing(true);
+    setNoticeMessage('');
+    try {
+      const error = await onPublishOfficialNotice(titleClean, contentClean);
+      if (error) {
+        setNoticeMessage('Nie opublikowano. ' + error);
+        return;
+      }
+      setNoticeTitle('');
+      setNoticeContent('');
+      setNoticeMessage('Opublikowano komunikat na tablicy.');
+    } catch {
+      setNoticeMessage('Nie udało się potwierdzić publikacji. Sprawdź tablicę przed ponowieniem.');
+    } finally {
+      setPublishing(false);
+    }
   };
 
   const currentLabel = ADMIN_TABS.find(tab => tab.id === activeTab)?.label;
@@ -386,6 +401,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       ? 'Podaj kod PIN (4–8 cyfr), aby odblokować narzędzia moderacji i ustawienia.'
                       : 'Utwórz lokalny kod PIN (4–8 cyfr) chroniący dostęp do panelu administratora na tym urządzeniu.'}
                   </Text>
+                  <SettingLabel style={styles.inputLabel} label="PIN administratora" description="To lokalny kod do otwierania panelu na tym urządzeniu. Nie zmienia hasła do konta ani uprawnień nadanych przez serwer." />
                   <TextInput
                     style={styles.pinInput}
                     value={pinInput}
@@ -692,7 +708,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <TextInput
                         style={styles.textField}
                         value={noticeTitle}
-                        onChangeText={setNoticeTitle}
+                        editable={!publishing}
+                        onChangeText={value => { setNoticeMessage(''); setNoticeTitle(value); }}
                         placeholder="Np. Wiosenna akcja gabarytowa w mieście!"
                         placeholderTextColor="#94A3B8"
                       />
@@ -703,7 +720,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         multiline
                         numberOfLines={4}
                         value={noticeContent}
-                        onChangeText={setNoticeContent}
+                        editable={!publishing}
+                        onChangeText={value => { setNoticeMessage(''); setNoticeContent(value); }}
                         placeholder="Napisz ważną informację dla społeczności..."
                         placeholderTextColor="#94A3B8"
                       />
@@ -711,11 +729,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <TouchableOpacity
                         style={[styles.primaryBtn, { marginTop: 6 }]}
                         onPress={handlePublishNotice}
+                        disabled={publishing}
                         activeOpacity={0.85}
                       >
                         <MaterialCommunityIcons name="bullhorn" size={16} color="#FFFFFF" />
-                        <Text style={styles.primaryBtnText}>Opublikuj jako Administrator</Text>
+                        <Text style={styles.primaryBtnText}>{publishing ? 'Publikowanie…' : 'Opublikuj jako Administrator'}</Text>
                       </TouchableOpacity>
+                      {!!noticeMessage && <Text accessibilityLiveRegion="polite" style={styles.inputLabel}>{noticeMessage}</Text>}
                     </View>
                   </View>
                 )}
@@ -828,9 +848,9 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6,
   },
-  brand: { flex: 1, height: 50, alignItems: 'center' },
-  brandWide: { flex: 0, flexBasis: 212, minWidth: 212, height: 62, marginRight: 26 },
-  logo: { width: '100%', maxWidth: 188, height: '100%' },
+  brand: { flex: 1, height: 55, alignItems: 'center' },
+  brandWide: { flex: 0, flexBasis: 212, minWidth: 212, height: 68.2, marginRight: 26 },
+  logo: { width: '100%', maxWidth: 206.8, height: '100%' },
   headerTitle: { flex: 1, fontFamily: APP_FONT, fontSize: 21, fontWeight: '800', color: '#FFF' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },

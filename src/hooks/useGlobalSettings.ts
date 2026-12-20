@@ -134,8 +134,23 @@ export function useGlobalSettings(userId?: string) {
       return false;
     }
   }
+  async function restoreCalendar(placement: BannerSlotId, source_revision: number, expected_revision: number) {
+    if (!supabase || !online || !snapshot.editable) return false;
+    try {
+      const { data, error } = await supabase.rpc('restore_ad_slot', { placement, source_revision, expected_revision });
+      if (error || !accept(data)) {
+        await refresh();
+        return false;
+      }
+      epoch.current++;
+      return true;
+    } catch {
+      return false;
+    }
+  }
   return {
     ...snapshot,
+    restoreCalendar,
     library,
     saveCalendar,
     savePlatform,

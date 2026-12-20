@@ -1,3 +1,4 @@
+import { SettingLabel } from './SettingLabel';
 import { PlatformControls, type Restore } from './PlatformControls';
 import React, { useState } from 'react';
 import { Switch, StyleSheet, TextInput, Text, TouchableOpacity, View } from 'react-native';
@@ -185,6 +186,14 @@ export function AdminTimeControls({ config, section }: { config: ConfigPanel; se
       {(!section || section === 'history') && editable && online && (
         <SettingsHistory
           key={revision}
+          calendar={config.calendar}
+          calendarLocked={changed || !!restorePlatform}
+          restoreSlot={async (source, slot) => {
+            setBusy(true);
+            const ok = await config.restoreCalendar(slot, source, revision);
+            setFeedback(ok ? 'Przywrócono harmonogram.' : 'Nie potwierdzono zmiany. Odśwież historię i sprawdź wersję ustawień.');
+            setBusy(false);
+          }}
           platforms={config.platforms}
           restorePlatform={(x) => setRestorePlatform({ ...x, revision })}
           restore={replace}
@@ -211,6 +220,7 @@ export function AdminTimeControls({ config, section }: { config: ConfigPanel; se
           </TouchableOpacity>
           {transfer && (
             <>
+              <SettingLabel style={styles.label} label="Kopia ustawień" description="Kopia zawiera tylko parametry globalne. Nie obejmuje platform, filtrów treści, grafik ani harmonogramu. Wczytanie pozwoli sprawdzić różnice przed zapisem." />
               <Text style={styles.note}>
                 Eksport tworzy kopię zapisanej wersji. Skopiuj tekst i zachowaj go. Aby wczytać kopię, wklej
                 ją poniżej. Zastąpi niezapisane zmiany w podglądzie.

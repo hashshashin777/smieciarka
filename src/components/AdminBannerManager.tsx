@@ -49,10 +49,12 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
 
   // ADM-11: Harmonogram i status (Draft vs Published, Start / End Date)
   const [drafts, setDrafts] = useState<Partial<Record<BannerSlotId, AdRange>>>({});
+  const originalSchedules = useRef<Partial<Record<BannerSlotId, string>>>({});
   const schedules = { ...config.calendar, ...drafts };
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ slot: BannerSlotId; text: string }>();
   const edit = (slot: BannerSlotId, patch: Partial<AdRange>) => {
+    originalSchedules.current[slot] ??= JSON.stringify(config.calendar?.[slot] ?? null);
     setDrafts((prev) => ({
       ...prev,
       [slot]: { status: 'published', ...config.calendar?.[slot], ...prev[slot], ...patch },
@@ -60,6 +62,10 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
     setNotice(undefined);
   };
   async function saveSchedule(slot: BannerSlotId, range: AdRange) {
+    if (originalSchedules.current[slot] !== JSON.stringify(config.calendar?.[slot] ?? null)) {
+      setNotice({ slot, text: 'Harmonogram zmienił się na innym urządzeniu. Wczytaj aktualny harmonogram i ponów edycję.' });
+      return;
+    }
     if (!validRange(range)) {
       setNotice({
         slot,
@@ -70,6 +76,7 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
     setSaving(true);
     const ok = await config.saveCalendar(slot, range);
     setSaving(false);
+    if (ok) delete originalSchedules.current[slot];
     if (ok)
       setDrafts((prev) => {
         const next = { ...prev };
@@ -387,7 +394,7 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
               </View>
             </View>
 
-            {drafts[slot.id] && (
+            {drafts[slot.id] && (<>
               <TouchableOpacity
                 accessibilityRole="button"
                 disabled={saving}
@@ -396,6 +403,12 @@ export const AdminBannerManager: React.FC<AdminBannerManagerProps> = ({
               >
                 <Text style={styles.livePreviewBtnText}>Zapisz harmonogram</Text>
               </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" disabled={saving} onPress={() => {
+                delete originalSchedules.current[slot.id];
+                setDrafts(old => { const next = {...old}; delete next[slot.id]; return next; });
+                setNotice(undefined);
+              }}><Text style={styles.slotSub}>Odrzuć zmiany i wczytaj aktualny harmonogram</Text></TouchableOpacity>
+              </>
             )}
             {notice?.slot === slot.id && (
               <Text accessibilityLiveRegion="polite" style={styles.slotSub}>

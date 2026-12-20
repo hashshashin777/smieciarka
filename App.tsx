@@ -496,7 +496,7 @@ export default function App() {
       setCloudLoadError(itemsRes.error.message);
     }
 
-    if (boardRes.ok && boardRes.data.length > 0) {
+    if (boardRes.ok && version === refreshVersion.current) {
       setBoardPosts(prev => {
         const cached = new Map(prev.map(post => [post.id, post]));
         const next = boardRes.data.map(post => mergeBoardDeadline(post, cached.get(post.id)));
@@ -519,7 +519,7 @@ export default function App() {
     };
     const timer = setInterval(retry, 60_000);
     const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') void retry();
+      if (state === 'active' && !flushing.current) void syncFromCloud();
     });
     return () => { clearInterval(timer); subscription.remove(); };
   }, [syncFromCloud]);
@@ -1693,25 +1693,27 @@ export default function App() {
     });
   };
 
-  const handleAdminPublishOfficialNotice = (title: string, content: string) => {
+  const handleAdminPublishOfficialNotice = async (title: string, content: string) => {
     const newPost: BoardPost = {
       id: `admin-notice-${Date.now()}`,
       title,
       content,
       tag: 'info',
-      authorName: 'Administrator Śmieciarki',
+      authorName: 'Administrator Wystawki',
+      userId: currentUser?.id,
       locationArea: selectedCity?.name || gpsCityName || 'Cała społeczność',
       createdAt: new Date().toISOString(),
       likesCount: 0,
     };
+    if (!currentUser || !config.editable) return 'Zaloguj się na konto administratora online.';
+    const result = await BoardRepository.insert(newPost);
+    if (!result.ok) return result.error.message;
     setBoardPosts((prev) => {
-      const next = [newPost, ...prev];
-      StorageCache.saveCachedBoardPosts(next);
+      const next = [result.data, ...prev.filter(post => post.id !== result.data.id)];
+      void StorageCache.saveCachedBoardPosts(next);
       return next;
     });
-    if (isSupabaseConfigured) {
-      BoardRepository.insert(newPost).catch(() => {});
-    }
+    return null;
   };
 
   const handleAdminSyncCloud = async (): Promise<number> => {
