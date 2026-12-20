@@ -52,3 +52,10 @@ export function nextImpressions(times: number[], cfg: GlobalSettings, now: numbe
   const today = times.filter((t) => day(t) === day(now));
   return today.length >= cfg.adDaily ? null : [...today, now];
 }
+
+/** The desktop landing page starts on the map. Only one header placement may be visible. */
+export function desktopBanner(tab: string, enabled: (slot: BannerSlotId) => boolean) {
+  if (tab === 'map' && enabled('map')) return 'map';
+  if (!['map', 'all', 'wystawka', 'oddam'].includes(tab)) return null;
+  return enabled('web') ? 'web' : null;
+}

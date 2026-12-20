@@ -1,5 +1,5 @@
 import {AdContext,AdStrip} from './AdStrip';
-import {insertAdAfter} from '../utils/adRules';
+import {desktopBanner, insertAdAfter} from '../utils/adRules';
 import {AvailabilityBadge} from './AvailabilityBadge';
 import {allowedView,type Options} from '../utils/platformSettings';
 import { mapListings, type GlobalSettings } from '../utils/globalSettings';
@@ -190,9 +190,10 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
     [adminSettings.customBanners]
   );
 
+  const headerBanner = desktopBanner(activeTab, ads.enabled);
   const currentBannerIndex = bannerCursor % webBanners.length;
   useEffect(() => {
-    if (webBanners.length <= 1) return;
+    if (headerBanner !== 'web' || webBanners.length <= 1) return;
 
     const intervalMs = Math.max(1, adminSettings.bannerIntervalSeconds + (currentBannerIndex === webBanners.length - 1 ? adminSettings.adPauseSeconds : 0)) * 1000;
     const bannerTimer = setInterval(() => {
@@ -200,7 +201,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
     }, intervalMs);
 
     return () => clearInterval(bannerTimer);
-  }, [webBanners, currentBannerIndex, adminSettings.bannerIntervalSeconds, adminSettings.adPauseSeconds]);
+  }, [headerBanner, webBanners, currentBannerIndex, adminSettings.bannerIntervalSeconds, adminSettings.adPauseSeconds]);
 
   const handleSearchSubmit = () => {
     onSearchChange(localSearch);
@@ -572,8 +573,8 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
             </View>
 
             {/* Panoramiczny Baner WWW (rotacja motywów z czasem z adminSettings, zoptymalizowany WebP, slot admina 'web') */}
-            {ads.enabled('web') && !['map','chat','board','saved'].includes(activeTab) && (
-              <View style={styles.bannerWrapper}>
+            {headerBanner === 'web' && (
+              <View testID="desktop-home-banner" style={styles.bannerWrapper}>
                 {webBanners.map((bannerSrc, idx) => (
                   <Image
                     key={idx}
@@ -1123,7 +1124,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
 
           {/* WIDOK: INTERAKTYWNA MAPA (Domyślny widok pulpitu WWW) */}
           {requestedTab!==activeTab&&<Text style={{color:'#334155',padding:12}}>Ta sekcja jest niedostępna. Pokazujemy listę ogłoszeń.</Text>}
-        {activeTab==='map'&&<AdStrip slot="map"/>}
+        {headerBanner==='map'&&<AdStrip slot="map"/>}
         {activeTab==='board'&&<AdStrip slot="board"/>}
         {activeTab==='chat'&&<AdStrip slot="chat"/>}
         {activeTab==='saved'&&<AdStrip slot="saved"/>}

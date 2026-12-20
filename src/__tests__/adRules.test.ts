@@ -1,5 +1,5 @@
 import { defaults } from '../utils/globalSettings';
-import { canAdvertise, insertAdAfter, nextImpressions, validRange } from '../utils/adRules';
+import { desktopBanner, canAdvertise, insertAdAfter, nextImpressions, validRange } from '../utils/adRules';
 const now = new Date(2026, 1, 1, 12).getTime();
 const cfg = { ...defaults, adsEnabled: true };
 it('places ads after each complete group of visible offers', () => {
@@ -33,4 +33,25 @@ it('caps full screen ads and retains the gap across midnight', () => {
   const midnight = new Date(2026, 1, 2).getTime();
   expect(nextImpressions([midnight - 60000], on, midnight)).toBeNull();
   expect(nextImpressions([midnight - 900000], on, midnight)).toEqual([midnight]);
+});
+
+describe('desktop landing banner', () => {
+  const enabled = (slot: 'map' | 'web') => canAdvertise(slot, cfg, {}, now);
+  it('displays the web carousel when the initial map has no dedicated ad', () => {
+    expect(desktopBanner('map', slot => slot === 'web' && enabled(slot))).toBe('web');
+  });
+  it('uses the dedicated map ad alone when active and returns to the panorama outside its dates', () => {
+    const on = { ...cfg, adMap: 1 };
+    expect(desktopBanner('map', slot => canAdvertise(slot, on, {}, now))).toBe('map');
+    const calendar = { map: { status: 'published' as const, startDate: '2027-01-01' } };
+    expect(desktopBanner('map', slot => canAdvertise(slot, on, calendar, now))).toBe('web');
+  });
+  it('honors disabled ads and unpublished web schedules', () => {
+    expect(desktopBanner('map', slot => canAdvertise(slot, { ...cfg, adsEnabled: false }, {}, now))).toBeNull();
+    expect(desktopBanner('map', slot => canAdvertise(slot, cfg, {web:{status:'draft'}}, now))).toBeNull();
+  });
+  it('preserves listing and other dedicated placements', () => {
+    for (const tab of ['all', 'wystawka', 'oddam']) expect(desktopBanner(tab, () => true)).toBe('web');
+    for (const tab of ['chat', 'board', 'saved']) expect(desktopBanner(tab, () => true)).toBeNull();
+  });
 });

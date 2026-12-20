@@ -6,7 +6,7 @@ adFull: "Po zamknięciu szczegółów otwartych z listy może pojawić się rekl
 adDaily: "Tyle reklam na cały ekran może zobaczyć jedna osoba na tym urządzeniu w ciągu dnia. Licznik zaczyna się od nowa o północy.",
 adGap: "Co najmniej tyle minut trzeba odczekać przed kolejną reklamą na cały ekran. Przerwa obowiązuje również po północy.",
 adBoard: "Pokazuje baner nad wpisami na tablicy sąsiedzkiej. Wyłącz, aby zostawić więcej miejsca na wpisy.",
-adMap: "Pokazuje baner nad mapą. Po wyłączeniu widok mapy jest wolny od reklam.",
+adMap: "Włącza osobną reklamę mapy. Na komputerze zastępuje ona główny baner WWW na czas emisji. Po wyłączeniu wraca główny baner WWW, jeśli jest aktywny. Na telefonie reklama nad mapą znika.",
 adChat: "Pokazuje baner nad rozmowami. Reklama nie korzysta z treści wiadomości ani z danych rozmówców.",
 radarDaily: "Tyle powiadomień radaru może dostać osoba na tym urządzeniu w ciągu lokalnego dnia. Zbiorczy alert liczy się raz. Czat i prywatne przypomnienia są osobne.",
 radarKm: "Tak daleko szukamy nowych ogłoszeń wokół każdego miejsca. Osoba, która wybrała własny zasięg, zachowa go.",
