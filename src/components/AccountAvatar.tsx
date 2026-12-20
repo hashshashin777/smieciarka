@@ -12,7 +12,7 @@ export function AccountAvatar({ uri, desktop, color, name, size = 43.2 }: Props)
   const shape = { width: size, height: size, borderRadius: size / 2, flexShrink: 0 };
   const frame = (content: React.ReactNode) => (
     <LinearGradient
-      colors={['#FFB23E', '#FD6800', '#E54C00']}
+      colors={['#147A80', '#002F34', '#001D21']}
       start={{ x: 0, y: 0 }}
       end={{ x: 0.85, y: 1 }}
       style={[shape, { padding: inset }]}

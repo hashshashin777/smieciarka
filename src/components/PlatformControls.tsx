@@ -103,6 +103,7 @@ export function PlatformControls({
             </TouchableOpacity>
           ))}
       </View>
+      <View style={{height:12}} />
       {(Object.keys(toggles) as (keyof typeof toggles)[])
         .filter(
           (k) =>
@@ -111,10 +112,11 @@ export function PlatformControls({
               ['bannerEnabled', 'beta', 'persistent'].includes(k) === (section === 'messages')),
         )
         .map((k) => (
-          <View key={k} style={s.row}>
+          <View key={k} style={[s.row,s.toggle]}>
             <View style={{ flex: 1 }}>{label(toggles[k][0], toggles[k][1])}</View>
             <Switch
               accessibilityLabel={toggles[k][0]}
+              trackColor={{false:'#CEDBD7', true:'#078061'}}
               value={current[k]}
               disabled={locked}
               onValueChange={(v) => update({ [k]: v })}
@@ -172,19 +174,29 @@ export function PlatformControls({
             'Zmień tło paska. Wybierz „Według rodzaju”, aby kolor zależał od rodzaju komunikatu.',
           )}
           <View style={s.row}>
-            {(Object.keys(palette) as Options['bannerColor'][]).map((color) => (
-              <TouchableOpacity
-                key={color}
-                accessibilityRole="button"
-                accessibilityState={{ selected: current.bannerColor === color }}
-                disabled={locked}
-                style={[s.chip, current.bannerColor === color && s.selected]}
-                onPress={() => update({ bannerColor: color })}
-              >
-                <Text style={s.label}>{palette[color]}</Text>
-              </TouchableOpacity>
-            ))}
+            {(Object.keys(palette) as Options['bannerColor'][]).map((color) => {
+              const selected = current.bannerColor === color;
+              return (
+                <TouchableOpacity
+                  key={color}
+                  accessibilityRole="button"
+                  accessibilityLabel={palette[color]}
+                  accessibilityState={{ selected }}
+                  disabled={locked}
+                  style={[s.swatch, selected && s.chosen]}
+                  onPress={() => update({ bannerColor: color })}
+                >
+                  <View style={[s.dot, { backgroundColor: noticeColor({ tone: current.tone, bannerColor: color }) }]}>
+                    {selected && <Text style={s.check}>✓</Text>}
+                  </View>
+                  <Text style={s.label}>{palette[color]}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
+          <Text style={s.text}>
+            Podgląd · {devices[device]}{current.bannerColor === 'auto' ? ' · Kolor zależy od rodzaju komunikatu' : ' · Stały kolor'}
+          </Text>
           <Text style={[s.preview, { backgroundColor: noticeColor(current) }]}>{noticeText(current)}</Text>
           {(['start', 'end'] as const).map((k) => (
             <View key={k}>
@@ -322,16 +334,24 @@ export function PlatformControls({
   );
 }
 const s = StyleSheet.create({
-  box: { marginVertical: 16, padding: 12, backgroundColor: '#F8FAFC', borderRadius: 16 },
+  box: { marginBottom: 16, padding: 16, backgroundColor: '#FFFFFF', borderWidth:1,borderColor:'#DBE6E2',borderRadius:18 },
   title: { fontSize: 17, fontWeight: '700', color: '#0F172A' },
+  toggle: { borderTopWidth:1,borderColor:'#EAF1EE',paddingVertical:6 },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  chip: { padding: 10, minHeight: 44, borderRadius: 10, backgroundColor: '#E2E8F0' },
-  selected: { backgroundColor: '#A7F3D0' },
+  swatch: {
+    minHeight: 44, paddingHorizontal: 10, borderRadius: 12, flexDirection: 'row',
+    alignItems: 'center', gap: 7, borderWidth: 1, borderColor: '#D6E2DF', backgroundColor: 'white',
+  },
+  dot: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  check: { color: 'white', fontSize: 15, fontWeight: '700' },
+  chosen: { borderColor: '#047857', backgroundColor: '#ECFDF5' },
+  chip: { padding: 10, minHeight: 44, borderRadius: 10, backgroundColor: '#F1F6F4' },
+  selected: { backgroundColor: '#CBF3E2' },
   input: {
     padding: 10,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#94A3B8',
+    borderColor: '#C8D9D3',
     color: '#0F172A',
     backgroundColor: 'white',
   },

@@ -233,14 +233,34 @@ export function entryMode(o: Options, member: boolean, editor: boolean) {
 export const palette = {
   auto: 'Według rodzaju',
   blue: 'Niebieski',
+  navy: 'Granatowy',
+  teal: 'Turkusowy',
+  green: 'Zielony',
+  olive: 'Oliwkowy',
+  gold: 'Złoty',
   orange: 'Pomarańczowy',
   red: 'Czerwony',
-  green: 'Zielony',
+  berry: 'Malinowy',
+  purple: 'Fioletowy',
+  graphite: 'Grafitowy',
+  black: 'Czarny',
 };
-export function noticeColor(o: Options) {
-  return o.bannerColor === 'auto'
-    ? colors[o.tone]
-    : { blue: '#075985', orange: '#9A3412', red: '#991B1B', green: '#065F46' }[o.bannerColor];
+const fixedColors = {
+  blue: '#1D4ED8',
+  navy: '#1E3A5F',
+  teal: '#00756F',
+  green: '#065F46',
+  olive: '#526719',
+  gold: '#926400',
+  orange: '#C34800',
+  red: '#CC192B',
+  berry: '#AD1457',
+  purple: '#7534AC',
+  graphite: '#475569',
+  black: '#151515',
+};
+export function noticeColor(o: Pick<Options, 'bannerColor' | 'tone'>) {
+  return o.bannerColor === 'auto' ? colors[o.tone] : fixedColors[o.bannerColor];
 }
 export function noticeText(o: Options) {
   const text = o.bannerText === standard.bannerText ? 'Aplikacja jest w trakcie rozwoju.' : o.bannerText;

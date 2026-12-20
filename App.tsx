@@ -392,7 +392,8 @@ export default function App() {
     }
   };
 
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const showAccountLabel = windowWidth >= 260 + (config.editable ? 44 : 0) + 84 * fontScale;
   const isDesktopWeb = Platform.OS === 'web' && windowWidth >= 800;
   const showNotice = (options.persistent || closedNotice !== noticeKey) && (config.platforms ? activeNotice(options,nowTimestamp) : !(Platform.OS==='web' && windowWidth >= 800) && adminSettings.bannerEnabled);
 
@@ -2012,24 +2013,32 @@ export default function App() {
 
         {!isDesktopWeb && (
           <View style={styles.mobileAccountNav}>
+            <View style={styles.mobileBrand}>
+              <Image
+                source={require('./src/assets/web_logo.png')}
+                accessibilityLabel="Wystawka"
+                resizeMode="contain"
+                style={styles.mobileLogo}
+              />
+            </View>
             {config.editable && (
               <TouchableOpacity style={styles.mobileAccountButton} accessibilityRole="button" accessibilityLabel="Parametry globalne" onPress={() => currentUser?.role==='admin'?setIsAdminModalVisible(true):showConfig(true)}>
-                <MaterialCommunityIcons name="tune" size={24} color="#059669" />
+                <MaterialCommunityIcons name="tune" size={24} color={dark ? '#A7F3D0' : '#059669'} />
               </TouchableOpacity>
             )}
-            {adminSettings.accountsEnabled&&<TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
-              <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>
-              <AccountAvatar name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
-            </TouchableOpacity>}
             <TouchableOpacity style={styles.mobileAccountButton} onPress={() => setViewMode('saved')} accessibilityRole="button" accessibilityLabel="Zapisane">
-              <MaterialCommunityIcons name="heart-outline" size={24} color="#047857" />
+              <MaterialCommunityIcons name="heart-outline" size={24} color={dark ? '#A7F3D0' : '#047857'} />
             </TouchableOpacity>
             <TouchableOpacity style={styles.mobileAccountButton} onPress={openNotificationsModal} accessibilityRole="button" accessibilityLabel="Powiadomienia">
               <View>
-                <MaterialCommunityIcons name="bell-outline" size={24} color="#047857" />
+                <MaterialCommunityIcons name="bell-outline" size={24} color={dark ? '#A7F3D0' : '#047857'} />
                 {unreadNotificationsCount > 0 && <View style={styles.notifBadgeDot} />}
               </View>
             </TouchableOpacity>
+            {adminSettings.accountsEnabled&&<TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
+              {showAccountLabel && <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>}
+              <AccountAvatar name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
+            </TouchableOpacity>}
           </View>
         )}
         {update==='suggested'&&<UpdateNotice options={options} required={false} refresh={config.refresh}/>}
@@ -2758,8 +2767,10 @@ export default function App() {
 }
 
 const baseStyles = StyleSheet.create({
-  mobileAccountNav: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', paddingHorizontal: 12, gap: 4, zIndex: 2 },
-  mobileAccountButton: { minWidth: 44, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 6 },
+  mobileAccountNav: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 5, gap: 2, zIndex: 2 },
+  mobileBrand: { marginRight: 'auto', flexShrink: 1, backgroundColor: '#002F34', borderRadius: 10, overflow: 'hidden' },
+  mobileLogo: { width: 78, maxWidth: '100%', height: 50 },
+  mobileAccountButton: { minWidth: 44, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5 },
   mobileAccountLabel: { fontFamily: APP_FONT, color: '#065F46', fontSize: 13 },
   accountOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#0008' },
   accountPanel: { backgroundColor: 'white', width: '100%', maxWidth: 420, padding: 24, borderRadius: 20, gap: 12 },
@@ -2783,7 +2794,7 @@ const baseStyles = StyleSheet.create({
     paddingHorizontal: 14,
     gap: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#E08000',
+    borderBottomColor: 'rgba(0,0,0,0.12)',
     zIndex: 50,
   },
   bannerCloseBtn: {

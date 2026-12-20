@@ -4,6 +4,8 @@ import {
   validStore,
   compareVersions,
   updateStatus,
+  palette,
+  getOptions,
   noticeColor,
   noticeText,
 } from '../utils/platformSettings';
@@ -51,4 +53,25 @@ it('shows the chosen color, type and beta label', () => {
   expect(noticeText(standard)).toContain('Beta');
   expect(noticeText({ ...standard, beta: false })).not.toContain('Beta');
   expect(noticeText({ ...standard, beta: false, tone: 'urgent', bannerText: 'Próba' })).toBe('Pilne · Próba');
+});
+
+it('preserves every saved swatch and keeps it distinct from automatic tones', () => {
+  const options = Object.keys(palette) as (keyof typeof palette)[];
+  const backgrounds = new Set<string>();
+  for (const bannerColor of options) {
+    const saved = { ...standard, bannerColor };
+    expect(validOptions(saved)).toBe(true);
+    expect(getOptions({ web: saved }, 'web').bannerColor).toBe(bannerColor);
+    const variants = (['info', 'warning', 'urgent'] as const).map(tone => noticeColor({ tone, bannerColor }));
+    expect(new Set(variants).size).toBe(bannerColor === 'auto' ? 3 : 1);
+    variants.forEach(hex => backgrounds.add(hex));
+  }
+  expect(backgrounds.size).toBe(15);
+  for (const hex of backgrounds) {
+    const [r, g, b] = [1, 3, 5].map(i => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    expect(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)).toBeGreaterThanOrEqual(4.5);
+  }
 });
