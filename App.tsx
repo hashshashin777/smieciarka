@@ -252,9 +252,9 @@ export default function App() {
 
   // Profil Ekologiczny Zero-Waste (Moduł D)
   const [ecoStats, setEcoStats] = useState<EcoStats>({
-    itemsRescued: 2,
-    co2SavedKg: 28,
-    postsCreated: 1,
+    itemsRescued: null,
+    co2SavedKg: null,
+    postsCreated: 0,
   });
   const [streakDays, setStreakDays] = useState<number>(3);
 

@@ -95,7 +95,7 @@ export const WystawkaDashboard: React.FC<WystawkaDashboardProps> = ({
   oddamCount,
   recentItems,
   usersCount = 128,
-  ecoStats = { itemsRescued: 2, co2SavedKg: 28, postsCreated: 1 },
+  ecoStats = { itemsRescued: null, co2SavedKg: null, postsCreated: 0 },
   streakDays = 3,
   neighborhoodSettings = { radiusKm: 2, scope: 'radius', alertsEnabled: true, label: 'Mój rewir (2 km)' },
   onOpenNeighborhoodModal,

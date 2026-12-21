@@ -826,14 +826,14 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
               <View style={styles.heroStatItem}>
                 <MaterialCommunityIcons name="recycle" size={16} color="#059669" />
                 <Text style={styles.heroStatText}>
-                  <Text style={styles.heroStatBold}>{ecoStats.itemsRescued}</Text> uratowanych rzeczy
+                  <Text style={styles.heroStatBold}>{ecoStats.itemsRescued ?? '—'}</Text> uratowanych rzeczy
                 </Text>
               </View>
               <View style={styles.heroStatDot} />
               <View style={styles.heroStatItem}>
                 <MaterialCommunityIcons name="leaf" size={16} color="#059669" />
                 <Text style={styles.heroStatText}>
-                  <Text style={styles.heroStatBold}>{ecoStats.co2SavedKg} kg</Text> zaoszczędzonego CO₂
+                  <Text style={styles.heroStatBold}>{ecoStats.co2SavedKg == null ? '—' : ecoStats.co2SavedKg + ' kg'}</Text> zaoszczędzonego CO₂
                 </Text>
               </View>
             </View>
