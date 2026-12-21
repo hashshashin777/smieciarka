@@ -1,5 +1,5 @@
 import { defaults } from '../utils/globalSettings';
-import { radarBudget, radarBatch, eventEnabled, phrasesFrom } from '../utils/radar';
+import { mergeHits, radarBudget, radarBatch, eventEnabled, phrasesFrom } from '../utils/radar';
 import { PostItem } from '../types';
 import { NeighborhoodSettings, clampAlertRadiusKm, formatRadiusLabel } from '../services/storageCache';
 import { formatRadarSummary, matchesRadarCriteria } from '../services/notifications';
@@ -134,6 +134,37 @@ describe('Radar rules', () => {
     expect(matchesRadarCriteria({ ...item, description: 'Do  naprawy' }, filters, null, defaults).matches).toBe(false);
     expect(matchesRadarCriteria({ ...item, description: 'Sprawny' }, filters, null, defaults).matches).toBe(true);
     expect(matchesRadarCriteria(item, { ...filters, radarCities: [] }, null, defaults).matches).toBe(false);
+  });
+  const profile = { name:'Rowery', enabled:true, liveOnly:false, alertRadiusKm:2, alertCategories:[], radarCities:['warszawa'], radarTerms:['rower'] };
+  it('matches distinct locations without mixing terms and respects the profile cap',()=>{
+    const profiles=[{...profile,radarCities:['krakow']},{...profile,name:'Lokalne'}];
+    expect(matchesRadarCriteria(item,{...prefs,profiles},null,defaults).names).toEqual(['Lokalne']);
+    expect(matchesRadarCriteria(item,{...prefs,profiles},null,{...defaults,radarProfiles:1}).matches).toBe(false);
+    expect(matchesRadarCriteria(item,{...prefs,profiles:[{...profile,enabled:false}]},null,defaults).matches).toBe(false);
+  });
+  it('caps individual radii and lists all overlapping matches once',()=>{
+    const profiles=[profile,{...profile,name:'Blisko',alertRadiusKm:0.5}];
+    const distant={...item,location:{...item.location,latitude:52.243}};
+    expect(matchesRadarCriteria(distant,{...prefs,profiles},null,defaults).names).toEqual(['Rowery']);
+    expect(matchesRadarCriteria(distant,{...prefs,profiles},null,{...defaults,radarRange:1}).matches).toBe(false);
+    expect(matchesRadarCriteria(item,{...prefs,profiles},null,defaults).names).toEqual(['Rowery','Blisko']);
+  });
+  it('requires current, undisputed LIVE confirmations',()=>{
+    const now=Date.now();
+    const settings={...prefs,profiles:[{...profile,liveOnly:true}]};
+    const post={...item,type:'wystawka' as const,createdAt:new Date(now-60000).toISOString(),confirmedAt:new Date(now).toISOString(),takenVotes:0};
+    expect(matchesRadarCriteria(post,settings,null,defaults,now).matches).toBe(true);
+    expect(matchesRadarCriteria(post,settings,null,defaults,now+86400000).matches).toBe(false);
+    expect(matchesRadarCriteria({...post,takenVotes:1},settings,null,defaults,now).matches).toBe(false);
+    expect(matchesRadarCriteria(post,settings,null,{...defaults,radarLive:0},now).matches).toBe(false);
+    expect(eventEnabled({item:post,changed:false,live:true},settings,{...defaults,radarLive:0},[])).toBe(false);
+  });
+  it('deduplicates history and honors zero and reduced retention',()=>{
+    const a={id:'a',at:1,live:false,names:['A']};
+    const b={...a,id:'b'};
+    expect(mergeHits([a,b],[{...a,at:2}],2)).toEqual([{...a,at:2},b]);
+    expect(mergeHits([a],[b],1)).toEqual([b]);
+    expect(mergeHits([a],[b],0)).toEqual([]);
   });
   it('respects disabled switches and saved items', () => {
     const e = { item, changed: true };

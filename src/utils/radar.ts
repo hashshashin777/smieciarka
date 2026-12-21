@@ -5,7 +5,16 @@ import { normalizePolishText, POLISH_CITIES } from '../constants/cities';
 import { calculateDistance } from './helpers';
 
 type Point = Pick<PostItem['location'], 'latitude' | 'longitude'>;
-export type RadarEvent = { item: PostItem; changed: boolean };
+export type RadarEvent = { item: PostItem; changed: boolean; live?: boolean; audience?: string };
+export type RadarHit = { id:string; names:string[]; at:number; live:boolean };
+export function mergeHits(previous: RadarHit[], fresh: RadarHit[], limit:number) {
+  const seen = new Set<string>();
+  return [...fresh,...previous].filter(hit=>{
+    if (!hit || typeof hit.id !== 'string' || seen.has(hit.id) || !Array.isArray(hit.names) || !Number.isFinite(hit.at)) return false;
+    seen.add(hit.id);
+    return true;
+  }).slice(0,limit);
+}
 export function phrasesFrom(value: string) {
   const unique = new Map<string, string>();
   for (const raw of value.split(/[,\n]/)) {
@@ -54,6 +63,7 @@ export function eventEnabled(
   saved: string[],
 ) {
   if (!prefs.alertsEnabled) return false;
+  if (event.live) return !!cfg.radarLive && !!cfg.radarChanges && prefs.changeAlerts !== false;
   return event.changed
     ? !!cfg.radarChanges && prefs.changeAlerts !== false && saved.includes(event.item.id)
     : !!cfg.radarNew && prefs.newAlerts !== false;

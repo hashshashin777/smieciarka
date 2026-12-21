@@ -21,7 +21,7 @@ import { APP_FONT, CATEGORIES } from '../constants/categories';
 import { ItemCategory } from '../types';
 import { useWebModalEscape } from '../hooks/useWebModalEscape';
 import {
-  NeighborhoodSettings,
+  NeighborhoodSettings, RadarProfile,
   NeighborhoodScope,
   MAX_NEIGHBORHOOD_RADIUS_KM,
   NEIGHBORHOOD_SCOPE_OPTIONS,
@@ -80,6 +80,11 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
   const [cities,setCities]=React.useState<string[]>([]);
   const [query,search]=React.useState('');
   const [terms,edit]=React.useState('');
+  const [profiles, setProfiles] = React.useState<RadarProfile[]>([]);
+  const [index, select] = React.useState(0);
+  const [name, rename] = React.useState('Mój radar');
+  const [enabled, enable] = React.useState(true);
+  const [liveOnly, live] = React.useState(false);
   const [fresh,setFresh]=React.useState(true);
   const [changes,setChanges]=React.useState(true);
   const phrases=phrasesFrom(terms);
@@ -99,6 +104,17 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
 
   useWebModalEscape(visible, onClose);
 
+  const loadProfile = React.useCallback((p: RadarProfile, i: number) => {
+    select(i); rename(p.name); enable(p.enabled); live(p.liveOnly);
+    setCities(p.radarCities); edit(p.radarTerms.join(', ')); search('');
+    setAlertRadiusKm(p.alertRadiusKm); setAlertCategories(p.alertCategories);
+  }, []);
+  const draft: RadarProfile = {name:name.trim() || 'Profil '+(index+1),enabled,liveOnly,
+    alertRadiusKm,alertCategories,radarCities:cities,radarTerms:phrases.slice(0,50)};
+  const updated = profiles.length ? profiles.map((p,i)=>i===index?draft:p) : [draft];
+  const switchProfile = (list: RadarProfile[], i: number) => {
+    setProfiles(list); loadProfile(list[i],i);
+  };
   const syncFromSettings = React.useCallback(() => {
     setRadius(clampNeighborhoodRadius(settings.radiusKm));
     setScope(getNeighborhoodScope(settings));
@@ -109,10 +125,15 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
     setChanges(settings.changeAlerts!==false);
     setAlertRadiusKm(clampAlertRadiusKm(settings.alertRadiusKm ?? settings.radiusKm));
     setAlertCategories(settings.alertCategories ?? []);
+    const list = settings.profiles?.length ? settings.profiles : [{
+      name:'Mój radar', enabled:true, liveOnly:false, alertRadiusKm:clampAlertRadiusKm(settings.alertRadiusKm ?? settings.radiusKm),
+      alertCategories:settings.alertCategories ?? [], radarCities:settings.radarCities ?? [], radarTerms:settings.radarTerms ?? [],
+    }];
+    setProfiles(list); loadProfile(list[0],0);
     setChatAlerts(settings.chatAlertsEnabled !== false);
     setExpiryAlerts(settings.expiryAlertsEnabled !== false);
     getPushPermissionStatus().then(setPushStatus).catch(() => {});
-  }, [settings]);
+  }, [settings,loadProfile,setChatAlerts,setExpiryAlerts]);
 
   const toggleAlertCategory = (categoryId: ItemCategory) => {
     setAlertCategories((prev) =>
@@ -142,9 +163,8 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
       radiusKm: radius,
       scope,
       alertsEnabled: alerts,
-      alertRadiusKm,
-      alertCategories,
-      radarCities:cities,radarTerms:phrases.slice(0,50),newAlerts:fresh,changeAlerts:changes,
+      profiles:updated,alertRadiusKm:updated[0].alertRadiusKm,alertCategories:updated[0].alertCategories,
+      radarCities:updated[0].radarCities,radarTerms:updated[0].radarTerms,newAlerts:fresh,changeAlerts:changes,
       chatAlertsEnabled: chatAlerts,
       expiryAlertsEnabled: expiryAlerts,
       label: getNeighborhoodLabel({
@@ -155,16 +175,14 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
       }),
     };
     const displayValue = getNeighborhoodDisplayValue(nextSettings);
-    const radarRadiusLabel = formatRadiusLabel(alertRadiusKm);
+
     search('');
     onSaveSettings(nextSettings);
     onClose();
     Alert.alert(
       'Mój Rewir i Radar Skarbów zapisane! 📡',
       alerts
-        ? `Zasięg mapy: ${displayValue}. Radar Skarbów: alerty w promieniu ${radarRadiusLabel}${
-            alertCategories.length > 0 ? ` (${alertCategories.length} kat.)` : ' (wszystkie kat.)'
-          }.`
+        ? `Zasięg mapy: ${displayValue}. Aktywne profile: ${updated.slice(0,cfg.radarProfiles).filter(p=>p.enabled).length}.`
         : `Ustawiono zasięg: ${displayValue}. Alerty Radaru Skarbów wyłączone.`
     );
   };
@@ -326,10 +344,32 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
                     <Switch accessibilityLabel="Nowe ogłoszenia" value={fresh&&!!cfg.radarNew} disabled={!cfg.radarNew} onValueChange={setFresh}/>
                   </View>
                   <View style={styles.toggleRow}>
-                    <SettingLabel label="Zmiana dostępności" description="Powiadomienie, gdy zapisana oferta zmieni status, np. na odebraną. Odległość nie ma znaczenia." style={styles.toggleTitle}/>
+                    <SettingLabel label="Zmiana dostępności" description="Zmiany statusu zapisanych ofert niezależnie od odległości oraz potwierdzenia LIVE w zasięgu profili." style={styles.toggleTitle}/>
                     <Switch accessibilityLabel="Zmiana dostępności" value={changes&&!!cfg.radarChanges} disabled={!cfg.radarChanges} onValueChange={setChanges}/>
                   </View>
                   {(!cfg.radarNew||!cfg.radarChanges)&&<Text style={styles.toggleSub}>Wyszarzone alerty wstrzymał administrator.</Text>}
+                  <Text style={styles.subLabel}>Radar okazji · profile na tym urządzeniu</Text>
+                  <Text style={styles.toggleSub}>Wystarczy dopasowanie do jednego aktywnego profilu. Wstrzymaj szeroki profil, aby zawęzić wyniki. Zapis na dole obejmuje wszystkie profile.</Text>
+                  <View style={styles.chipRow}>
+                    {updated.map((p,i)=><TouchableOpacity key={i} accessibilityRole="button"
+                      accessibilityState={{selected:i===index}} style={[styles.chip,i===index&&styles.chipActive]}
+                      onPress={()=>switchProfile(updated,i)}>
+                      <Text style={[styles.chipText,i===index&&styles.chipTextActive]}>{p.name} · {i>=cfg.radarProfiles?'poza limitem':p.enabled?formatRadiusLabel(Math.min(p.alertRadiusKm,cfg.radarRange)):'pauza'}</Text>
+                    </TouchableOpacity>)}
+                    {updated.length<cfg.radarProfiles&&<TouchableOpacity accessibilityRole="button" style={styles.chip}
+                      onPress={()=>switchProfile([...updated,{name:'Profil '+(updated.length+1),enabled:true,liveOnly:false,
+                        radarCities:[],radarTerms:[],alertCategories:[],alertRadiusKm:Math.min(cfg.radarKm,cfg.radarRange)}],updated.length)}>
+                      <Text style={styles.chipText}>+ Dodaj profil</Text>
+                    </TouchableOpacity>}
+                  </View>
+                  <TextInput accessibilityLabel="Nazwa profilu" placeholder="Nazwa profilu" style={input} value={name} onChangeText={rename} maxLength={36}/>
+                  <View style={styles.toggleRow}><Text style={styles.toggleTitle}>Profil aktywny</Text>
+                    <Switch accessibilityLabel="Profil aktywny" value={enabled} onValueChange={enable}/></View>
+                  <View style={styles.toggleRow}><Text style={styles.toggleTitle}>Tylko potwierdzone Wystawki LIVE</Text>
+                    <Switch accessibilityLabel="Tylko LIVE" value={liveOnly} disabled={!cfg.radarLive&&!liveOnly} onValueChange={live}/></View>
+                  <Text style={styles.toggleSub}>{cfg.radarLive?'Włącz „Zmiana dostępności” dla nowych potwierdzeń na miejscu. Bez spornych zgłoszeń.':'Administrator wstrzymał LIVE. Profile tylko LIVE nie wysyłają alertów.'}</Text>
+                  {updated.length>1&&<TouchableOpacity accessibilityRole="button" style={styles.chip} onPress={()=>switchProfile(updated.filter((_,i)=>i!==index),0)}>
+                    <Text style={styles.chipText}>Usuń ten profil</Text></TouchableOpacity>}
                   <SettingLabel label={'Miejscowości · '+cities.length+'/'+cfg.radarPlaces} description="Bez listy obserwujesz bieżącą okolicę. Wybierz miejscowości z wyników, aby obserwować ich centra. Kliknij wybraną miejscowość, aby ją usunąć." style={styles.subLabel}/>
                   <View style={styles.chipRow}>{cities.map((id,i)=><TouchableOpacity key={id} accessibilityRole="button" style={styles.chip} onPress={()=>setCities(cities.filter(c=>c!==id))}><Text style={styles.chipText}>{POLISH_CITIES.find(c=>c.id===id)?.name??id}{i>=cfg.radarPlaces?' (poza limitem)':''} ×</Text></TouchableOpacity>)}</View>
                   {cities.length<cfg.radarPlaces&&<><TextInput accessibilityLabel="Szukaj miejscowości" placeholder="Wpisz nazwę miejscowości" style={input} value={query} onChangeText={search}/>
@@ -337,10 +377,10 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
                   <SettingLabel label={'Frazy · '+phrases.length+'/'+cfg.radarPhrases} description="Oddziel frazy przecinkami. Wystarczy jedna w tytule lub opisie. Minus przed frazą wyklucza ogłoszenie. Możesz podać same wykluczenia." style={styles.subLabel}/>
                   <TextInput accessibilityLabel="Obserwowane frazy" style={input} value={terms} onChangeText={edit} maxLength={1000} placeholder="np. rower, -dziecięcy"/>
                   {phrases.length>cfg.radarPhrases&&<Text style={styles.toggleSub}>Radar sprawdzi pierwsze {cfg.radarPhrases} fraz. Możesz zapisać maksymalnie 50.</Text>}
-                  <Text style={styles.subLabel}>Promień Radaru Skarbów:</Text>
+                  <Text style={styles.subLabel}>Promień profilu · do {cfg.radarRange} km</Text>
                   <View style={styles.chipRow}>
-                    {[...RADAR_ALERT_RADIUS_OPTIONS,...[cfg.radarKm,alertRadiusKm].filter((v,i,a)=>a.indexOf(v)===i&&!RADAR_ALERT_RADIUS_OPTIONS.some(o=>o.value===v)).map(value=>({value,label:formatRadiusLabel(value)}))].sort((a,b)=>a.value-b.value).map((opt) => {
-                      const active = alertRadiusKm === opt.value;
+                    {[...RADAR_ALERT_RADIUS_OPTIONS,...[cfg.radarKm,cfg.radarRange,alertRadiusKm,30,50].filter((v,i,a)=>a.indexOf(v)===i&&!RADAR_ALERT_RADIUS_OPTIONS.some(o=>o.value===v)).map(value=>({value,label:formatRadiusLabel(value)}))].filter(o=>o.value<=cfg.radarRange).sort((a,b)=>a.value-b.value).map((opt) => {
+                      const active = Math.min(alertRadiusKm,cfg.radarRange) === opt.value;
                       return (
                         <TouchableOpacity
                           key={opt.value}

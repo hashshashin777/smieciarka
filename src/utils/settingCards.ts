@@ -22,6 +22,7 @@ const cards: [string, Field[]][] = [
   ['Zasady rezerwacji', ['bookingOn', 'bookingHours', 'bookingLimit', 'bookingReply', 'bookingAuto']],
   ['Nieodebrane przedmioty', ['missLimit', 'missDays']],
   ['Wiadomości', ['messageLength', 'messagesMinute']],
+  ['Profile i historia', ['radarProfiles','radarRange','radarHistory','radarLive']],
   ['Zasięg radaru', ['radarKm', 'radarPlaces', 'radarPhrases']],
   ['Rodzaje alertów', ['radarNew', 'radarChanges', 'radarGroup']],
   ['Częstotliwość i cisza', ['radarDaily', 'alertMinutes', 'quietStart', 'quietEnd']],
