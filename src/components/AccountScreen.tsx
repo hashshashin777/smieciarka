@@ -567,7 +567,7 @@ function Panel({ page, ctx }: { page: Section; ctx: Context }) {
                     "pencil-outline",
                     true,
                   )}
-                  {user && <PickupHistory />}
+                  {user && <PickupHistory key={user.id} />}
                   {heading("Ustawienia")}
                   {button("Powiadomienia", ctx.notifications, "bell-outline")}
                   {link("security", "shield-account-outline")}
