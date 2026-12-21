@@ -10,7 +10,8 @@ import {entryMode,allowedView,publicationError,getOptions,activeNotice,noticeCol
 import { AdminTimeControls } from './src/components/AdminTimeControls';
 import { Modal as ConfigModal } from 'react-native';
 import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalSettings';
-import { eventEnabled, radarBatch, radarBudget } from './src/utils/radar';
+import { RadarHistory } from './src/components/RadarHistory';
+import { eventEnabled, radarBatch, radarBudget, mergeHits, type RadarHit } from './src/utils/radar';
 import { guestLimitReached, mapListings } from './src/utils/globalSettings';
 import { archiveListing as archiveItemInCloud, mergeListingPage, renewListing, renewalFor, type Renewal } from './src/services/listingLifecycle';
 import { WYSTAWKA_HOURS, ODDAM_DAYS, isListingActive } from './src/utils/listingExpiry';
@@ -655,25 +656,50 @@ export default function App() {
     };
   }, [adminSettings.extensionHours, handleExtendOddam, handleOpenItemById, openChatConversation]);
 
+  const historyKey='radar-hits:'+process.env.EXPO_PUBLIC_SUPABASE_URL+':'+(currentUser?.id??'guest');
+  const [historyVersion,bumpHistory]=useState(0);
+  useEffect(()=>{
+    if(config.settings.radarHistory===0)void AsyncStorage.removeItem(historyKey).catch(()=>{});
+  },[historyKey,config.settings.radarHistory]);
+  const adminRef=useRef(adminSettings);
+  adminRef.current=adminSettings;
   const radar=React.useMemo(()=>radarBatch(async events=>{
     const prefs=neighborhoodSettingsRef.current;
     const cfg=settingsRef.current;
-    const matches=events.flatMap<{item:PostItem;changed:boolean;distance:number}>(event=>{
+    const audience=currentUserRef.current?.id??'guest';
+    const now=Date.now();
+    const matches=events.flatMap<{item:PostItem;changed:boolean;distance:number;live?:boolean;names?:string[]}>(event=>{
+      if(event.audience!==audience)return [];
       if(!eventEnabled(event,prefs,cfg,savedRef.current))return [];
       const {item,changed}=event;
       if(item.userId&&item.userId===currentUserRef.current?.id)return [];
       if(changed)return [{item,changed,distance:0}];
-      const result=matchesRadarCriteria(item,prefs,userLocationRef.current,cfg);
-      return result.matches&&result.distanceKm!==null?[{item,changed,distance:result.distanceKm}]:[];
+      if(!isListingActive(item,now,adminRef.current)||availability(item,cfg,now).hidden||
+        adminRef.current.blockedAuthors.some(a=>a.toLowerCase()===item.authorName?.toLowerCase()))return [];
+      if(event.live && (!availability(item,cfg,now).confirmed || item.takenVotes>0))return [];
+      const result=matchesRadarCriteria(item,prefs,userLocationRef.current,cfg,now);
+      return result.matches&&result.distanceKm!==null?[{item,changed,distance:result.distanceKm,live:event.live,names:result.names}]:[];
     });
     if(!matches.length)return;
+    if(cfg.radarHistory){
+      const key='radar-hits:'+process.env.EXPO_PUBLIC_SUPABASE_URL+':'+audience;
+      const fresh:RadarHit[]=matches.filter(m=>!m.changed).reverse().map(m=>({
+        id:m.item.id, at:now, names:m.names??['Mój radar'], live:!!m.live
+      }));
+      if(fresh.length)try{
+        const prev=JSON.parse(await AsyncStorage.getItem(key)??'[]');
+        await AsyncStorage.setItem(key,JSON.stringify(mergeHits(Array.isArray(prev)?prev:[],fresh,cfg.radarHistory)));
+        bumpHistory(v=>v+1);
+      }catch{ /* Alerts still work when local storage is unavailable. */ }
+    }
+    if(audience!==(currentUserRef.current?.id??'guest'))return;
     const key='radar-budget:'+process.env.EXPO_PUBLIC_SUPABASE_URL+':'+(currentUserRef.current?.id??'guest');
     const sent=JSON.parse(await AsyncStorage.getItem(key)??'[]');
     const next=radarBudget(sent,cfg,new Date());
     if(!next)return;
     await AsyncStorage.setItem(key,JSON.stringify(next));
-    const {item,changed,distance}=matches[matches.length-1];
-    await notifyNewRadarItem(item,distance,changed,matches.length);
+    const {item,changed,distance,live}=matches[matches.length-1];
+    await notifyNewRadarItem(item,distance,changed,matches.length,live);
     setNotificationsLog(await StorageCache.getNotifications());
   }),[]);
   useEffect(()=>()=>radar.stop(),[radar]);
@@ -987,7 +1013,7 @@ export default function App() {
             refreshVersion.current += 1;
             if (payload.eventType === 'INSERT' && payload.new) {
               const inserted = mapCloudRowToPostItem(payload.new as CloudItemRow);
-              radar.push({item:inserted,changed:false},!!settingsRef.current.radarGroup);
+              radar.push({item:inserted,changed:false,audience:currentUserRef.current?.id??'guest'},!!settingsRef.current.radarGroup);
               setItems((prev) => {
                 if (prev.some((it) => it.id === inserted.id)) return prev;
                 const next = [inserted, ...prev];
@@ -997,7 +1023,9 @@ export default function App() {
             } else if (payload.eventType === 'UPDATE' && payload.new) {
               const updatedItem = mapCloudRowToPostItem(payload.new as CloudItemRow);
               const previous=itemsRef.current.find(x=>x.id===updatedItem.id);
-              if(previous&&previous.status!==updatedItem.status)radar.push({item:updatedItem,changed:true},!!settingsRef.current.radarGroup);
+              if(previous&&previous.status!==updatedItem.status)radar.push({item:updatedItem,changed:true,audience:currentUserRef.current?.id??'guest'},!!settingsRef.current.radarGroup);
+              else if(previous && updatedItem.confirmedAt && previous.confirmedAt!==updatedItem.confirmedAt)
+                radar.push({item:updatedItem,changed:false,live:true,audience:currentUserRef.current?.id??'guest'},!!settingsRef.current.radarGroup);
               applyServerItem(updatedItem);
             } else if (payload.eventType === 'DELETE' && payload.old) {
               const deletedId = (payload.old as { id?: string }).id;
@@ -1901,10 +1929,10 @@ export default function App() {
                   <View style={styles.radarStatusBanner}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.radarStatusTitle}>
-                        📡 Radar Skarbów: {neighborhoodSettings.alertsEnabled ? 'Aktywny' : 'Wyłączony'}
+                        📡 Radar okazji: {neighborhoodSettings.alertsEnabled ? 'Aktywny' : 'Wyłączony'}
                       </Text>
                       <Text style={styles.radarStatusSub}>
-                        {formatRadarSummary(neighborhoodSettings)}
+                        {formatRadarSummary(neighborhoodSettings,config.settings.radarProfiles)}
                       </Text>
                     </View>
                     <TouchableOpacity
@@ -1919,6 +1947,9 @@ export default function App() {
                   </View>
 
                   <ScrollView style={{ maxHeight: 300 }}>
+                    {visible && config.settings.radarHistory>0 && <RadarHistory key={historyKey} storageKey={historyKey}
+                      version={historyVersion} limit={config.settings.radarHistory} items={items.filter(isItemVisible)}
+                      onOpen={item=>{close();setDetailItem(item)}}/>}
                     {dueItems.map(item=><TouchableOpacity key={'confirm-'+item.id} accessibilityRole="button" style={styles.notifCard} onPress={()=>{close();setDetailItem(item)}}>
                       <Text style={styles.notifCardTitle}>Czy „{item.title}” nadal stoi?</Text>
                       <Text style={styles.notifCardBody}>Otwórz ogłoszenie i potwierdź na miejscu. Wymagana odległość do {config.settings.confirmMeters} m.</Text>

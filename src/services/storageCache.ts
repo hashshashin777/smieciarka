@@ -87,7 +87,29 @@ export interface AppNotificationRecord {
   read: boolean;
 }
 
+export interface RadarProfile {
+  name: string;
+  enabled: boolean;
+  liveOnly: boolean;
+  radarTerms: string[];
+  radarCities: string[];
+  alertRadiusKm: number;
+  alertCategories: ItemCategory[];
+}
+export function readProfiles(raw: unknown): RadarProfile[] {
+  if (!Array.isArray(raw)) return [];
+  const strings = (v: unknown) => Array.isArray(v) ? v.filter(x => typeof x === 'string') : [];
+  return raw.slice(0,10).filter(p => p && typeof p.name === 'string').map(p => ({
+    name: p.name.slice(0,36), enabled: p.enabled === true, liveOnly: p.liveOnly === true,
+    alertRadiusKm: clampAlertRadiusKm(p.alertRadiusKm),
+    radarCities: strings(p.radarCities).slice(0,20),
+    radarTerms: strings(p.radarTerms).slice(0,50),
+    alertCategories: strings(p.alertCategories) as ItemCategory[],
+  }));
+}
+
 export interface NeighborhoodSettings {
+  profiles?: RadarProfile[];
   useDefaultRadius?: boolean;
   radiusKm: number;
   scope?: NeighborhoodScope;
@@ -382,6 +404,7 @@ export const StorageCache = {
           : [];
         return {
           useDefaultRadius: parsed.useDefaultRadius === true,
+          profiles: readProfiles(parsed.profiles),
           radarCities: Array.isArray(parsed.radarCities) ? parsed.radarCities.filter((v:unknown)=>typeof v==='string').slice(0,20) : [],
           radarTerms: Array.isArray(parsed.radarTerms) ? parsed.radarTerms.filter((v:unknown)=>typeof v==='string').slice(0,50) : [],
           newAlerts: parsed.newAlerts !== false,

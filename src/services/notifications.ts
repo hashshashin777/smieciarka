@@ -14,6 +14,7 @@ import {
 } from 'expo-notifications';
 import { PostItem } from '../types';
 import { CATEGORIES } from '../constants/categories';
+import { availability } from '../utils/availability';
 import { radarDistance } from '../utils/radar';
 import { defaults } from '../utils/globalSettings';
 import {
@@ -162,6 +163,7 @@ function showWebBrowserNotification(title: string, body: string): void {
 }
 
 export interface RadarMatchResult {
+  names?: string[];
   matches: boolean;
   distanceKm: number | null;
 }
@@ -174,7 +176,7 @@ export function matchesRadarCriteria(
   item: PostItem,
   settings: NeighborhoodSettings,
   userCoords?: { latitude: number; longitude: number } | null,
-  cfg=defaults
+  cfg=defaults, now=Date.now()
 ): RadarMatchResult {
   if (!settings.alertsEnabled) {
     return { matches: false, distanceKm: null };
@@ -183,6 +185,16 @@ export function matchesRadarCriteria(
     return { matches: false, distanceKm: null };
   }
 
+  if (settings.profiles?.length) {
+    const confirmed = !!cfg.radarLive && !item.takenVotes && availability(item, cfg, now).confirmed;
+    const hits = settings.profiles.slice(0, cfg.radarProfiles).flatMap(p => {
+      if (!p.enabled || (p.liveOnly && !confirmed)) return [];
+      const match = matchesRadarCriteria(item, { ...settings, ...p, profiles: undefined }, userCoords, cfg, now);
+      return match.matches && match.distanceKm !== null ? [{ name:p.name, distance:match.distanceKm }] : [];
+    });
+    return { matches: !!hits.length, distanceKm: hits.length ? Math.min(...hits.map(h => h.distance)) : null,
+      names: hits.map(h => h.name) };
+  }
   const favoriteCategories = settings.alertCategories ?? [];
   if (favoriteCategories.length > 0 && !favoriteCategories.includes(item.category)) {
     return { matches: false, distanceKm: null };
@@ -192,7 +204,7 @@ export function matchesRadarCriteria(
   if(distanceKm===null)return {matches:false,distanceKm:null};
   const maxRadiusKm = clampAlertRadiusKm(settings.alertRadiusKm ?? cfg.radarKm);
   return {
-    matches: distanceKm <= maxRadiusKm,
+    matches: distanceKm <= Math.min(cfg.radarRange, maxRadiusKm),
     distanceKm,
   };
 }
@@ -200,7 +212,7 @@ export function matchesRadarCriteria(
 export async function notifyNewRadarItem(
   item: PostItem,
   distanceKm: number,
-  changed=false, count=1
+  changed=false, count=1, live=false
 ): Promise<void> {
   const categoryLabel =
     CATEGORIES.find((c) => c.id === item.category)?.label ?? 'Skarb';
@@ -209,7 +221,7 @@ export async function notifyNewRadarItem(
       ? `${Math.max(50, Math.round(distanceKm * 1000))} m`
       : `${distanceKm.toFixed(1)} km`;
   const typeLabel = item.type === 'wystawka' ? 'Nowa wystawka' : 'Nowe Oddam';
-  const title = count>1?`Radar Skarbów · ${count} zmian`:changed?`Zmiana dostępności · ${item.status==="active"?"Ponownie dostępne":item.status==="taken"?"Odebrane":"Niedostępne"}`:`📡 Radar Skarbów: ${typeLabel} (${distanceLabel})`;
+  const title = live && count===1 ? 'Radar LIVE · potwierdzono na miejscu' : count>1?`Radar Skarbów · ${count} zmian`:changed?`Zmiana dostępności · ${item.status==="active"?"Ponownie dostępne":item.status==="taken"?"Odebrane":"Niedostępne"}`:`📡 Radar Skarbów: ${typeLabel} (${distanceLabel})`;
   const body = count>1?`Najnowsze: ${item.title} i jeszcze ${count-1}.`:changed?item.title:`${categoryLabel}: ${item.title}${item.location.address ? ` • ${item.location.address}` : ''}`;
 
   await StorageCache.addNotification({
@@ -344,7 +356,8 @@ export async function scheduleOddamExpiryReminder(
   }
 }
 
-export function formatRadarSummary(settings: NeighborhoodSettings): string {
+export function formatRadarSummary(settings: NeighborhoodSettings, limit=defaults.radarProfiles): string {
+  if (settings.profiles?.length) return 'Aktywne profile: ' + settings.profiles.slice(0,limit).filter(p=>p.enabled).length + ' z ' + settings.profiles.length;
   const radiusLabel = formatRadiusLabel(
     clampAlertRadiusKm(settings.alertRadiusKm ?? settings.radiusKm)
   );

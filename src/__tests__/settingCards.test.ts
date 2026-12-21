@@ -9,9 +9,9 @@ it('puts every setting in exactly one card in the right section', () => {
     expect(actual.sort()).toEqual(items.map(row => row.key).sort());
   }
   const all = groups.flatMap(group => settingCards(group.items).flatMap(card => card.rows.map(row => row.key)));
-  expect(all).toHaveLength(74);
+  expect(all).toHaveLength(78);
   expect(new Set(all)).toEqual(new Set(Object.keys(defaults)));
-  expect(new Set(all).size).toBe(74);
+  expect(new Set(all).size).toBe(78);
   for (const key of all) expect(help[key].trim()).toBeTruthy();
 });
 
