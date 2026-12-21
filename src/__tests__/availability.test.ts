@@ -1,4 +1,4 @@
-import { availability, distanceInMeters } from '../utils/availability';
+import { availability, bookingTime, liveLabel, distanceInMeters } from '../utils/availability';
 import { defaults } from '../utils/globalSettings';
 const item = { createdAt: '2026-01-01T10:00:00Z', type: 'wystawka' as const, status: 'active' as const };
 const hour = 3600000,
@@ -31,4 +31,21 @@ it('checks real geographic distance in metres', () => {
   expect(distanceInMeters(pos, pos)).toBe(0);
   expect(distanceInMeters(pos, { ...pos, latitude: 52.001 })).toBe(112);
   expect(distanceInMeters(pos, { ...pos, latitude: 52.002 })).toBeGreaterThan(defaults.confirmMeters);
+});
+
+it('shows age only for valid confirmations and warns about conflicting reports', () => {
+  const post = { ...item, takenVotes: 0, confirmedAt: item.createdAt };
+  expect(liveLabel(post, defaults, start)).toContain('przed chwilą');
+  expect(liveLabel(post, defaults, start + 60000)).toContain('1 min temu');
+  expect(liveLabel(post, defaults, start + hour)).toContain('1 godz.');
+  expect(liveLabel({ ...post, takenVotes: 1 }, defaults, start)).toContain('Sprzeczne');
+  expect(liveLabel(post, defaults, start - 1)).toBe('');
+  expect(liveLabel(post, defaults, start + 2 * hour)).toBe('');
+  expect(liveLabel(post, { ...defaults, highlightConfirmed: 0 }, start)).toBe('');
+});
+it('rounds booking time up and handles expired or missing deadlines', () => {
+  expect(bookingTime(item.createdAt, start - hour - 1)).toBe('Pozostało 1 godz. 1 min');
+  expect(bookingTime(item.createdAt, start - 1)).toBe('Pozostało 1 min');
+  expect(bookingTime(item.createdAt, start)).toBe('Termin minął');
+  expect(bookingTime(undefined, start)).toBe('');
 });

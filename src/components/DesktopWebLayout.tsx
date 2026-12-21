@@ -340,7 +340,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
               accessibilityLabel="Wystawka Zero-Waste - Strona główna"
             >
               <Image
-                source={require('../assets/web_logo.webp')}
+                source={require('../assets/web_logo_optimized.webp')}
                 style={{width: logoHeight * 1.5, height: logoHeight}}
                 resizeMode="contain"
               />
@@ -1518,7 +1518,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
             <View style={styles.footerCol}>
               <View style={styles.footerLogoBadge}>
                 <Image
-                  source={require('../assets/web_logo.webp')}
+                  source={require('../assets/web_logo_optimized.webp')}
                   style={{
                     width: 94.6,
                     height: 61.6,

@@ -1,0 +1,32 @@
+begin;
+do $qa$
+declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); d uuid:=gen_random_uuid(); x text:=gen_random_uuid()::text; r jsonb; tid uuid;
+begin
+ insert into auth.users(id) values(a),(b),(c),(d);
+ insert into public.items(photos,id,type,title,category,latitude,longitude,user_id,status,expires_at) values(array['qa.jpg'],x,'oddam','QA Oddam','Inne',52,19,a,'active',now()+interval '3 days');
+ perform set_config('request.jwt.claim.sub',b::text,true);
+ r:=public.oddam_booking(x,'reserve');tid:=(r->>'ticket')::uuid;
+ perform set_config('request.jwt.claim.sub',c::text,true);
+ perform public.oddam_booking(x,'join');
+ if public.oddam_booking(x,'join')->>'position' is distinct from '1' then raise exception 'join';end if;
+ perform set_config('request.jwt.claim.sub',d::text,true);
+ if public.oddam_booking(x,'join')->>'position' is distinct from '2' then raise exception 'second';end if;
+ perform public.oddam_booking(x,'leave');perform public.oddam_booking(x,'join');
+ perform set_config('request.jwt.claim.sub',b::text,true);
+ perform public.oddam_booking(x,'cancel',tid);
+ perform set_config('request.jwt.claim.sub',c::text,true);
+ if public.oddam_booking(x)->>'mine' is distinct from 'true' then raise exception 'fifo';end if;
+ update account_moderation.bookings set deadline=now()-interval '1 minute' where listing=x;
+ perform set_config('request.jwt.claim.sub',d::text,true);
+ if public.oddam_booking(x)->>'mine' is distinct from 'true' then raise exception 'expiry';end if;
+ perform set_config('request.jwt.claim.sub',a::text,true);
+ tid:=(public.oddam_booking(x)->>'ticket')::uuid;
+ perform public.oddam_booking(x,'accept',tid);
+ perform public.oddam_booking(x,'done',tid);
+ if not exists(select from public.oddam_history() where given) then raise exception 'giver';end if;
+ perform set_config('request.jwt.claim.sub',d::text,true);
+ if not exists(select from public.oddam_history() where not given) then raise exception 'receiver';end if;
+ perform set_config('request.jwt.claim.sub',b::text,true);
+ if exists(select from public.oddam_history()) then raise exception 'privacy';end if;
+end $qa$;
+rollback;

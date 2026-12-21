@@ -1,10 +1,14 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { bookingTime } from '../utils/availability';
+import { AvailabilityTime } from './AvailabilityBadge';
 import { supabase } from '../services/supabase';
 import { useSettings } from '../hooks/useGlobalSettings';
 
 type Booking = {
   phase: 'free' | 'waiting' | 'accepted' | 'done';
+  queued?: number;
+  position?: number;
   ticket?: string;
   deadline?: string;
   owner: boolean;
@@ -24,6 +28,7 @@ const date = (v?: string) => (v ? new Date(v).toLocaleString('pl-PL') : '');
 
 export function BookingPanel({ id, onDone }: { id: string; onDone: () => void }) {
   const cfg = useSettings();
+  const now = React.useContext(AvailabilityTime);
   const [b, set] = useState<Booking>();
   const [busy, wait] = useState(false);
   const [error, tell] = useState('');
@@ -66,6 +71,13 @@ export function BookingPanel({ id, onDone }: { id: string; onDone: () => void })
       clearInterval(tick);
     };
   }, [run]);
+  useEffect(() => {
+    const delay = Date.parse(b?.deadline || '') - Date.now();
+    if (!(delay > 0 && delay < 2147483000)) return;
+    const timer = setTimeout(() => void run(), delay + 250);
+    return () => clearTimeout(timer);
+  }, [b?.deadline, run]);
+
   const button = (label: string, op: string, ticket = b?.ticket, check = false) => (
     <TouchableOpacity
       accessibilityRole="button"
@@ -76,17 +88,33 @@ export function BookingPanel({ id, onDone }: { id: string; onDone: () => void })
       <Text style={styles.white}>{check && confirm === op ? 'Potwierdź decyzję' : label}</Text>
     </TouchableOpacity>
   );
-  if (b?.phase === 'free' && !cfg.bookingOn && !b.late) return null;
+  if (!error && !b?.position && b?.phase === 'free' && !cfg.bookingOn && !b.late) return null;
   return (
     <View style={styles.box}>
       <Text style={styles.title}>Rezerwacja „Oddam”</Text>
+      {!error && b && typeof b.queued === 'number' && (
+        <>
+          {b.queued > 0 && <Text>W kolejce: {b.queued}</Text>}
+          {!!b.position ? (
+            <>
+              <Text>Twoje miejsce w kolejce: {b.position}. Sprawdź tutaj, czy autor przyjął rezerwację.</Text>
+              {button('Opuść kolejkę', 'leave')}
+            </>
+          ) : !b.owner && !b.mine && !!cfg.bookingOn && (b.phase === 'waiting' || b.phase === 'accepted') && (
+            <>
+              <Text>Po zwolnieniu miejsca prośba trafi do autora. Osoby z blokadą lub wykorzystanym limitem są pomijane.</Text>
+              {button('Dołącz do kolejki', 'join')}
+            </>
+          )}
+        </>
+      )}
       {!!error && (
         <Text accessibilityRole="alert" style={{ color: '#9F1239' }}>
           {error}
         </Text>
       )}
       {!b && busy && <Text>Sprawdzam dostępność…</Text>}
-      {b?.phase === 'free' &&
+      {!error && b?.phase === 'free' &&
         !!cfg.bookingOn &&
         (b.owner ? (
           <Text>Brak aktywnej rezerwacji.</Text>
@@ -101,11 +129,11 @@ export function BookingPanel({ id, onDone }: { id: string; onDone: () => void })
             {button('Poproś o rezerwację', 'reserve')}
           </>
         ))}
-      {b && (b.phase === 'waiting' || b.phase === 'accepted') && (
+      {!error && b && (b.phase === 'waiting' || b.phase === 'accepted') && (
         <>
           <Text>
             {b.phase === 'waiting' ? 'Oczekuje na odpowiedź autora' : 'Zarezerwowano'} · termin{' '}
-            {date(b.deadline)}
+            {date(b.deadline)} · {bookingTime(b.deadline, now)}
           </Text>
           {!!b.ticket && (
             <Text>Numer {b.ticket.slice(0, 8)} · podaj go w rozmowie z drugą osobą, aby ustalić odbiór.</Text>
@@ -115,7 +143,7 @@ export function BookingPanel({ id, onDone }: { id: string; onDone: () => void })
           {(b.owner || b.mine) && button('Anuluj rezerwację', 'cancel', b.ticket, true)}
         </>
       )}
-      {b?.owner && !!b.late && (
+      {!error && b?.owner && !!b.late && (
         <>
           <Text>
             Minął termin odbioru nr {b.late.slice(0, 8)} ({date(b.lateAt)}). Po {cfg.missLimit} zgłoszeniach

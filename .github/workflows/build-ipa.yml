@@ -18,6 +18,33 @@ jobs:
           node-version: '22'
           cache: npm
 
+      - name: Configure Supabase
+        env:
+          PREVIEW: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const test = require('./eas.json').build.preview.env;
+          const preview = process.env.PREVIEW === 'true';
+          const prod = require('./eas.json').build.production.env;
+          const config = preview ? test : prod;
+          if (!preview && Object.keys(prod).some(k => process.env[k] && process.env[k] !== prod[k])) {
+            throw Error('Production variables disagree with the release profile');
+          }
+          if (preview) fs.appendFileSync(process.env.GITHUB_ENV, 'EXPO_PUBLIC_APP_VARIANT=preview\n');
+          const url = config.EXPO_PUBLIC_SUPABASE_URL;
+          const key = config.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+          if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url) ||
+              !/^sb_publishable_[\w-]+$/.test(key) ||
+              (!preview && url === test.EXPO_PUBLIC_SUPABASE_URL)) {
+            throw Error('Missing or invalid Supabase URL or publishable key');
+          }
+          fs.appendFileSync(process.env.GITHUB_ENV,
+            'EXPO_PUBLIC_SUPABASE_URL=' + url + '\nEXPO_PUBLIC_SUPABASE_ANON_KEY=' + key + '\n');
+          NODE
+
       - name: Install dependencies
         run: npm ci
 
@@ -26,9 +53,11 @@ jobs:
 
       - name: Build Archive (Unsigned)
         run: |
+          workspace=(ios/*.xcworkspace)
+          scheme=$(basename "${workspace[0]}" .xcworkspace)
           xcodebuild archive \
-            -workspace ios/WystawkaZeroWaste.xcworkspace \
-            -scheme WystawkaZeroWaste \
+            -workspace "${workspace[0]}" \
+            -scheme "$scheme" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/smieciarka.xcarchive \
@@ -36,6 +65,18 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             PROVISIONING_PROFILE_SPECIFIER=""
+
+      - name: Verify Supabase in compiled bundle
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const dir = 'build/smieciarka.xcarchive/Products/Applications/';
+          const app = fs.readdirSync(dir).find(name => name.endsWith('.app'));
+          const bundle = fs.readFileSync(dir + app + '/main.jsbundle');
+          for (const name of ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY']) {
+            if (!process.env[name] || !bundle.includes(process.env[name])) throw Error('Missing ' + name);
+          }
+          NODE
 
       - name: Create IPA Package
         run: |

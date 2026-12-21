@@ -1,3 +1,4 @@
+import { PickupHistory } from './PickupHistory';
 import { AccountAvatar } from './AccountAvatar';
 import React, { createContext, useContext, useEffect, useState } from "react";
 import {
@@ -566,6 +567,7 @@ function Panel({ page, ctx }: { page: Section; ctx: Context }) {
                     "pencil-outline",
                     true,
                   )}
+                  {user && <PickupHistory />}
                   {heading("Ustawienia")}
                   {button("Powiadomienia", ctx.notifications, "bell-outline")}
                   {link("security", "shield-account-outline")}
