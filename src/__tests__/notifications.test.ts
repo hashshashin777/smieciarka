@@ -122,6 +122,19 @@ describe('Radar rules', () => {
     expect(matchesRadarCriteria(item, prefs, null, { ...defaults, radarPlaces: 1 }).matches).toBe(false);
     expect(matchesRadarCriteria(item, prefs, null, { ...defaults, radarPhrases: 1 }).matches).toBe(false);
   });
+  it('prioritizes exclusions in the description over matching titles', () => {
+    const radarTerms = phrasesFrom('rower, - dziecięcy, -DZIECIECY, -');
+    expect(radarTerms).toEqual(['rower', '-dziecięcy']);
+    const bike = { ...item, description: 'DZIECIECY' };
+    expect(matchesRadarCriteria(bike, { ...prefs, radarTerms }, null, defaults).matches).toBe(false);
+    expect(matchesRadarCriteria(bike, { ...prefs, radarTerms }, null, { ...defaults, radarPhrases: 1 }).matches).toBe(true);
+  });
+  it('allows negative-only searches within the selected area', () => {
+    const filters = { ...prefs, radarTerms: phrasesFrom('-do naprawy') };
+    expect(matchesRadarCriteria({ ...item, description: 'Do  naprawy' }, filters, null, defaults).matches).toBe(false);
+    expect(matchesRadarCriteria({ ...item, description: 'Sprawny' }, filters, null, defaults).matches).toBe(true);
+    expect(matchesRadarCriteria(item, { ...filters, radarCities: [] }, null, defaults).matches).toBe(false);
+  });
   it('respects disabled switches and saved items', () => {
     const e = { item, changed: true };
     expect(eventEnabled(e, prefs, defaults, [item.id])).toBe(true);
