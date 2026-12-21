@@ -199,3 +199,14 @@ describe('StorageCache and neighborhood helpers', () => {
     expect(cases[0].reportsCount).toBe(3);
   });
 });
+
+test('legacy ECO examples and invalid counters cannot become confirmed impact', async () => {
+  const key = 'smieciarka_eco_stats_v1';
+  const empty = { itemsRescued: null, co2SavedKg: null, postsCreated: 0 };
+  for (const raw of ['{', '{"itemsRescued":2,"co2SavedKg":28,"postsCreated":1}', '{"version":2,"postsCreated":-1}']) {
+    mockStore.set(key, raw);
+    expect(await StorageCache.getEcoStats()).toEqual(empty);
+  }
+  await StorageCache.recordPostCreated();
+  expect(await StorageCache.getEcoStats()).toEqual({ ...empty, postsCreated: 1 });
+});

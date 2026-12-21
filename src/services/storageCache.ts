@@ -209,8 +209,8 @@ export function isDistanceInNeighborhood(
 }
 
 export interface EcoStats {
-  itemsRescued: number;
-  co2SavedKg: number;
+  itemsRescued: number | null;
+  co2SavedKg: number | null;
   postsCreated: number;
 }
 
@@ -448,52 +448,29 @@ export const StorageCache = {
   },
 
   async getEcoStats(): Promise<EcoStats> {
+    // v1 included demo values. Never infer a rescue or emissions from local actions.
+    const empty = { itemsRescued: null, co2SavedKg: null, postsCreated: 0 };
     try {
       const raw = await AsyncStorage.getItem(KEYS.ECO_STATS);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed.itemsRescued === 'number') {
-          return parsed as EcoStats;
-        }
+      const data = raw && JSON.parse(raw);
+      if (data?.version === 2 && Number.isSafeInteger(data.postsCreated) && data.postsCreated >= 0) {
+        return { ...empty, postsCreated: data.postsCreated };
       }
     } catch {
-      // Use defaults below
+      // Unavailable storage has no verified impact data.
     }
-    return {
-      itemsRescued: 2,
-      co2SavedKg: 28,
-      postsCreated: 1,
-    };
-  },
-
-  async recordRescue(): Promise<EcoStats> {
-    try {
-      const current = await StorageCache.getEcoStats();
-      const updated: EcoStats = {
-        itemsRescued: current.itemsRescued + 1,
-        co2SavedKg: current.co2SavedKg + 14,
-        postsCreated: current.postsCreated,
-      };
-      await AsyncStorage.setItem(KEYS.ECO_STATS, JSON.stringify(updated));
-      return updated;
-    } catch {
-      return { itemsRescued: 3, co2SavedKg: 42, postsCreated: 1 };
-    }
+    return empty;
   },
 
   async recordPostCreated(): Promise<EcoStats> {
+    const current = await StorageCache.getEcoStats();
+    const postsCreated = current.postsCreated + 1;
     try {
-      const current = await StorageCache.getEcoStats();
-      const updated: EcoStats = {
-        itemsRescued: current.itemsRescued,
-        co2SavedKg: current.co2SavedKg,
-        postsCreated: current.postsCreated + 1,
-      };
-      await AsyncStorage.setItem(KEYS.ECO_STATS, JSON.stringify(updated));
-      return updated;
+      await AsyncStorage.setItem(KEYS.ECO_STATS, JSON.stringify({ version: 2, postsCreated }));
     } catch {
-      return { itemsRescued: 2, co2SavedKg: 28, postsCreated: 2 };
+      return current;
     }
+    return { ...current, postsCreated };
   },
 
   async getStreak(): Promise<number> {

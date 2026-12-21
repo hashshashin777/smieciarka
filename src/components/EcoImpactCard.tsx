@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Share, StyleProp, ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { APP_FONT } from '../constants/categories';
@@ -52,26 +52,6 @@ export const EcoImpactCard: React.FC<EcoImpactCardProps> = ({
     () => getCalendarWeekDays(streakDays),
     [streakDays]
   );
-  const getRank = (rescued: number) => {
-    if (rescued >= 10) return { title: 'Bohater Zero-Waste', icon: 'shield-crown', color: '#10B981' };
-    if (rescued >= 5) return { title: 'Mistrz Drugiego Życia', icon: 'medal', color: '#F59E0B' };
-    if (rescued >= 2) return { title: 'Aktywny Poszukiwacz', icon: 'star-circle', color: '#3B82F6' };
-    return { title: 'Młody Zbieracz', icon: 'sprout', color: '#10B981' };
-  };
-
-  const rank = getRank(stats.itemsRescued);
-
-  const handleShareImpact = async () => {
-    try {
-      await Share.share({
-        message: `🌱 W aplikacji Śmieciarka uratowałem już ${stats.itemsRescued} rzeczy przed wysypiskiem i zaoszczędziłem ${stats.co2SavedKg} kg CO₂! Ratuj wystawki i oddawaj rzeczy sąsiadom za darmo: https://smieciarka.fun`,
-        title: 'Mój wpływ Zero-Waste',
-      });
-    } catch {
-      // Ignore
-    }
-  };
-
   return (
     <LinearGradient
       colors={isDark ? ['#132E27', '#0F172A'] : ['#FFFFFF', '#F0FDF4']}
@@ -86,24 +66,11 @@ export const EcoImpactCard: React.FC<EcoImpactCardProps> = ({
             <MaterialCommunityIcons name="recycle" size={20} color="#10B981" />
           </View>
           <View>
-            <Text style={[styles.headerTitle, isDark && styles.textWhite]}>Twój Wpływ Zero-Waste</Text>
-            <View style={styles.rankRow}>
-              <MaterialCommunityIcons name={rank.icon as any} size={14} color={rank.color} />
-              <Text style={[styles.rankText, { color: rank.color }]}>{rank.title}</Text>
-            </View>
+            <Text style={[styles.headerTitle, isDark && styles.textWhite]}>ECO · na tym urządzeniu</Text>
+            <Text style={styles.metricLabel}>— oznacza brak potwierdzonych danych</Text>
           </View>
         </View>
 
-        <TouchableOpacity 
-          style={styles.shareBadgeBtn} 
-          onPress={handleShareImpact}
-          activeOpacity={0.8}
-          accessibilityLabel="Udostępnij swój wpływ ekologiczny"
-          accessibilityRole="button"
-        >
-          <MaterialCommunityIcons name="share-variant" size={16} color="#047857" />
-          <Text style={styles.shareBadgeText}>Podziel się</Text>
-        </TouchableOpacity>
       </View>
 
       {/* Kafelki metryk z gradientem */}
@@ -114,7 +81,7 @@ export const EcoImpactCard: React.FC<EcoImpactCardProps> = ({
           end={{ x: 1, y: 1 }}
           style={[styles.metricBox, isDark && styles.metricBoxDark]}
         >
-          <Text style={styles.metricVal}>{stats.itemsRescued}</Text>
+          <Text style={styles.metricVal}>{stats.itemsRescued ?? '—'}</Text>
           <Text style={styles.metricLabel}>Uratowane rzeczy</Text>
         </LinearGradient>
 
@@ -124,7 +91,7 @@ export const EcoImpactCard: React.FC<EcoImpactCardProps> = ({
           end={{ x: 1, y: 1 }}
           style={[styles.metricBox, isDark && styles.metricBoxDark]}
         >
-          <Text style={[styles.metricVal, { color: isDark ? '#34D399' : '#059669' }]}>{stats.co2SavedKg} kg</Text>
+          <Text style={[styles.metricVal, { color: isDark ? '#34D399' : '#059669' }]}>{stats.co2SavedKg == null ? '—' : stats.co2SavedKg + ' kg'}</Text>
           <Text style={styles.metricLabel}>Zaoszczędzone CO₂</Text>
         </LinearGradient>
 
