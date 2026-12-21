@@ -10,6 +10,10 @@ import {entryMode,allowedView,publicationError,getOptions,activeNotice,noticeCol
 import { AdminTimeControls } from './src/components/AdminTimeControls';
 import { Modal as ConfigModal } from 'react-native';
 import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalSettings';
+import { RadarResults } from './src/components/RadarResults';
+import { rankRadar } from './src/utils/radarRanking';
+import { useRadarAccount } from './src/hooks/useRadarAccount';
+import { stopPush } from './src/services/radarCloud';
 import { RadarHistory } from './src/components/RadarHistory';
 import { eventEnabled, radarBatch, radarBudget, mergeHits, type RadarHit } from './src/utils/radar';
 import { guestLimitReached, mapListings } from './src/utils/globalSettings';
@@ -255,7 +259,7 @@ export default function App() {
   const [streakDays, setStreakDays] = useState<number>(3);
 
   // Mój Rewir & Geofencing (Moduł B)
-  const [storedArea, saveArea] = useState<NeighborhoodSettings>({
+  const [guestArea, saveArea] = useState<NeighborhoodSettings>({
     radiusKm: 2,
     scope: 'radius',
     alertsEnabled: true,
@@ -267,7 +271,9 @@ export default function App() {
   const [localSettings, setAdminSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
   const [registeredCount, setRegisteredCount] = useState<number | null>(null);
 
-  const [notificationsVisible, setNotificationsVisible] = useState(false);
+  const [notificationsVisible, setNotificationsVisible] = useState(
+    ()=>Platform.OS==='web' && typeof window!=='undefined' && new URLSearchParams(window.location.search).get('radar')==='1'
+  );
   const [notificationsLog, setNotificationsLog] = useState<AppNotificationRecord[]>([]);
   const [extendingItemId, setExtendingItemId] = useState<string | null>(null);
   const [realOnlineCount, setRealOnlineCount] = useState<number | null>(null);
@@ -280,11 +286,17 @@ export default function App() {
 
   const config = useGlobalSettings(currentUser?.id);
   const maxDistanceKm = chosenDistance ?? config.settings.searchKm;
+  const cloudRadar=useRadarAccount(currentUser?.id,isNeighborhoodModalVisible);
+  const storedArea: NeighborhoodSettings=currentUser ? cloudRadar.current?.area??{radiusKm:2,alertsEnabled:false} : guestArea;
   const neighborhoodSettings = React.useMemo(() => ({
     ...storedArea, radiusKm: storedArea.useDefaultRadius ? config.settings.searchKm : storedArea.radiusKm,
     alertRadiusKm: storedArea.alertRadiusKm ?? config.settings.radarKm,
   }), [storedArea, config.settings.searchKm, config.settings.radarKm]);
-  const setNeighborhoodSettings = (area: NeighborhoodSettings) => saveArea({...area, useDefaultRadius:false});
+  const setNeighborhoodSettings = (area: NeighborhoodSettings) => {
+    const next={...area,useDefaultRadius:false};
+    if(currentUser)cloudRadar.local(next);
+    else {saveArea(next);void StorageCache.saveNeighborhoodSettings(next)}
+  };
   const neighborhoodSettingsRef = useRef(neighborhoodSettings);
   neighborhoodSettingsRef.current = neighborhoodSettings;
   const userLocationRef = useRef(userCoords);
@@ -1500,6 +1512,7 @@ export default function App() {
   };
 
   const handleSignOut = async (incomplete=false) => {
+    if(currentUser)await stopPush(currentUser.id).catch(()=>{});
     await AuthService.signOut();
     setIsChatModalVisible(false);
     setChatItem(null);
@@ -1868,6 +1881,7 @@ export default function App() {
     return msLeft <= adminSettings.expiringWindowHours * 60 * 60 * 1000;
   });
 
+  const rankedOffers=notificationsVisible ? rankRadar(items.filter(i=>isItemVisible(i)&&!blocks.some(b=>b.target===i.userId)),neighborhoodSettings,userCoords,config.settings,nowTimestamp,currentUser?.id):[];
   const visibleNotifications = notificationsLog.filter((notification) =>
     notification.kind !== 'chat_message' || Boolean(
       chatUserId && notification.conversationId && notification.recipientId === chatUserId
@@ -1947,6 +1961,8 @@ export default function App() {
                   </View>
 
                   <ScrollView style={{ maxHeight: 300 }}>
+                    {visible && neighborhoodSettings.alertsEnabled && <RadarResults rows={rankedOffers} account={currentUser?.id}
+                      open={id=>{close();handleOpenItemById(id)}}/>}
                     {visible && config.settings.radarHistory>0 && <RadarHistory key={historyKey} storageKey={historyKey}
                       version={historyVersion} limit={config.settings.radarHistory} items={items.filter(isItemVisible)}
                       onOpen={item=>{close();setDetailItem(item)}}/>}
@@ -2022,7 +2038,7 @@ export default function App() {
                       ))}
 
                     {dueItems.length===0&&expiringOddamItems.length === 0 &&
-                      visibleNotifications.length === 0 &&
+                      rankedOffers.length===0 && visibleNotifications.length === 0 &&
                       !items.some((item) => savedItemIds.includes(item.id) && !isItemActive(item)) && (
                         <Text style={{ color: '#64748B', paddingVertical: 12 }}>
                           Brak nowych powiadomień. Radar Skarbów czuwa w Twojej okolicy!
@@ -2141,7 +2157,6 @@ export default function App() {
                 }),
               };
               setNeighborhoodSettings(updated);
-              StorageCache.saveNeighborhoodSettings(updated);
             }}
             onSelectNeighborhoodScope={(scope) => {
               const updated: NeighborhoodSettings = {
@@ -2153,7 +2168,6 @@ export default function App() {
                 }),
               };
               setNeighborhoodSettings(updated);
-              StorageCache.saveNeighborhoodSettings(updated);
             }}
             onToggleAlerts={() => {
               const updated: NeighborhoodSettings = {
@@ -2161,7 +2175,6 @@ export default function App() {
                 alertsEnabled: !neighborhoodSettings.alertsEnabled,
               };
               setNeighborhoodSettings(updated);
-              StorageCache.saveNeighborhoodSettings(updated);
             }}
           />
         ) : (
@@ -2228,7 +2241,6 @@ export default function App() {
                   }),
                 };
                 setNeighborhoodSettings(updated);
-                StorageCache.saveNeighborhoodSettings(updated);
               }}
               onSelectNeighborhoodScope={(scope) => {
                 const updated: NeighborhoodSettings = {
@@ -2240,7 +2252,6 @@ export default function App() {
                   }),
                 };
                 setNeighborhoodSettings(updated);
-                StorageCache.saveNeighborhoodSettings(updated);
               }}
               currentUser={adminSettings.accountsEnabled ? currentUser : null}
               showAuthControls={adminSettings.accountsEnabled}
@@ -2681,15 +2692,16 @@ export default function App() {
           onReportItem={handleReportItem}
         />
 
-        <NeighborhoodModal
+        <NeighborhoodModal account={currentUser?.id} publicKey={cloudRadar.current?.key??""}
           extensionHours={adminSettings.extensionHours}
           reminderHours={adminSettings.reminderHours}
           visible={isNeighborhoodModalVisible}
           onClose={() => setIsNeighborhoodModalVisible(false)}
           settings={neighborhoodSettings}
           onSaveSettings={async (newSettings) => {
-            setNeighborhoodSettings(newSettings);
-            await StorageCache.saveNeighborhoodSettings(newSettings);
+            if(currentUser)await cloudRadar.save({...newSettings,useDefaultRadius:false});
+            else setNeighborhoodSettings(newSettings);
+            if(newSettings.alertsEnabled)setNotificationsVisible(true);
           }}
           itemsInRadiusCount={itemsInRadiusCount}
         />

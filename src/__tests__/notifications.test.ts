@@ -1,3 +1,4 @@
+import { rankRadar } from '../utils/radarRanking';
 import { defaults } from '../utils/globalSettings';
 import { mergeHits, radarBudget, radarBatch, eventEnabled, phrasesFrom } from '../utils/radar';
 import { PostItem } from '../types';
@@ -165,6 +166,19 @@ describe('Radar rules', () => {
     expect(mergeHits([a,b],[{...a,at:2}],2)).toEqual([{...a,at:2},b]);
     expect(mergeHits([a],[b],1)).toEqual([b]);
     expect(mergeHits([a],[b],0)).toEqual([]);
+  });
+  it('ranks existing listings by distance, freshness and trusted LIVE without repeats',()=>{
+    const now=Date.now();
+    const base={...item,id:'near',createdAt:new Date(now-60000).toISOString()};
+    const live={...base,id:'live',confirmedAt:new Date(now-1000).toISOString()};
+    const old={...base,id:'old',createdAt:new Date(now-36000000).toISOString()};
+    const far={...base,id:'far',location:{...base.location,latitude:52.26}};
+    const area={...prefs,profiles:[{...profile,alertRadiusKm:10},profile]};
+    const rows=rankRadar([old,far,base,live,{...base,id:'mine',userId:'own'},
+      {...base,id:'late',expiresAt:new Date(now).toISOString()}],area,null,defaults,now,'own');
+    expect(rows.map(r=>r.item.id)).toEqual(['live','near','old','far']);
+    expect(rows[0].live).toBe(true);
+    expect(rankRadar([base],{...area,alertsEnabled:false},null,defaults,now)).toEqual([]);
   });
   it('respects disabled switches and saved items', () => {
     const e = { item, changed: true };
