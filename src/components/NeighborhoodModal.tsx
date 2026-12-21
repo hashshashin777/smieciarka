@@ -1,3 +1,4 @@
+import { RadarPush } from './RadarResults';
 import { useSettings } from '../hooks/useGlobalSettings';
 import { POLISH_CITIES, normalizePolishText } from '../constants/cities';
 import { phrasesFrom } from '../utils/radar';
@@ -38,12 +39,14 @@ import {
 } from '../services/notifications';
 
 interface NeighborhoodModalProps {
+  account?:string;
+  publicKey:string;
   reminderHours: number;
   extensionHours: number;
   visible: boolean;
   onClose: () => void;
   settings: NeighborhoodSettings;
-  onSaveSettings: (settings: NeighborhoodSettings) => void;
+  onSaveSettings: (settings: NeighborhoodSettings) => Promise<void>;
   itemsInRadiusCount?: number;
 }
 
@@ -64,6 +67,7 @@ const RADAR_ALERT_RADIUS_OPTIONS = [
 ];
 
 export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
+  account,publicKey,
   reminderHours,
   extensionHours,
   visible,
@@ -155,7 +159,11 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
     }
   };
 
+  const [saving,setSaving]=React.useState(false);
+  const [syncError,setSyncError]=React.useState('');
   const handleSave = async () => {
+    if(saving)return;
+    setSaving(true);setSyncError('');
     if (alerts || chatAlerts || expiryAlerts) {
       await registerForPushNotificationsAsync();
     }
@@ -177,7 +185,11 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
     const displayValue = getNeighborhoodDisplayValue(nextSettings);
 
     search('');
-    onSaveSettings(nextSettings);
+    try {await onSaveSettings(nextSettings)}
+    catch(e){
+      setSyncError(e instanceof Error && e.message==='conflict'?'Profil zmieniono na innym urządzeniu. Zamknij i otwórz ustawienia ponownie.':'Nie zapisano profilu. Sprawdź połączenie i otwórz ustawienia ponownie.');
+      return;
+    }finally{setSaving(false)}
     onClose();
     Alert.alert(
       'Mój Rewir i Radar Skarbów zapisane! 📡',
@@ -348,7 +360,9 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
                     <Switch accessibilityLabel="Zmiana dostępności" value={changes&&!!cfg.radarChanges} disabled={!cfg.radarChanges} onValueChange={setChanges}/>
                   </View>
                   {(!cfg.radarNew||!cfg.radarChanges)&&<Text style={styles.toggleSub}>Wyszarzone alerty wstrzymał administrator.</Text>}
-                  <Text style={styles.subLabel}>Radar okazji · profile na tym urządzeniu</Text>
+                  {account&&<RadarPush key={account} account={account} publicKey={publicKey}/>}
+                  <Text style={styles.subLabel}>Radar okazji · {account?'profile na koncie':'profile na tym urządzeniu'}</Text>
+                  {!account&&<Text style={styles.toggleSub}>Zaloguj się, aby synchronizować profile i włączyć powiadomienia w tle.</Text>}
                   <Text style={styles.toggleSub}>Wystarczy dopasowanie do jednego aktywnego profilu. Wstrzymaj szeroki profil, aby zawęzić wyniki. Zapis na dole obejmuje wszystkie profile.</Text>
                   <View style={styles.chipRow}>
                     {updated.map((p,i)=><TouchableOpacity key={i} accessibilityRole="button"
@@ -478,9 +492,10 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
             </View>
           </ScrollView>
 
+          {!!syncError&&<Text accessibilityRole="alert" style={{color:'#BE123C',padding:10}}>{syncError}</Text>}
           {/* Zapisz */}
           <TouchableOpacity style={styles.saveBtn} onPress={handleSave} activeOpacity={0.85}>
-            <Text style={styles.saveBtnText}>Zapisz ustawienia rewiru</Text>
+            <Text style={styles.saveBtnText}>{saving?'Zapisywanie…':'Zapisz ustawienia rewiru'}</Text>
           </TouchableOpacity>
         </View>
       </View>

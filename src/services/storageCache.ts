@@ -391,9 +391,9 @@ export const StorageCache = {
       : queue.map(action => action.id === id ? { ...action, failed: true } : action));
   },
 
-  async getNeighborhoodSettings(): Promise<NeighborhoodSettings> {
+  async getNeighborhoodSettings(account?:string): Promise<NeighborhoodSettings> {
     try {
-      const raw = await AsyncStorage.getItem(KEYS.NEIGHBORHOOD_SETTINGS);
+      const raw = await AsyncStorage.getItem(account ? KEYS.NEIGHBORHOOD_SETTINGS+process.env.EXPO_PUBLIC_SUPABASE_URL+account : KEYS.NEIGHBORHOOD_SETTINGS);
       if (raw) {
         const parsed = JSON.parse(raw);
         const validScopes: NeighborhoodScope[] = ['radius', 'city', 'voivodeship', 'country'];
@@ -439,9 +439,9 @@ export const StorageCache = {
     };
   },
 
-  async saveNeighborhoodSettings(settings: NeighborhoodSettings): Promise<void> {
+  async saveNeighborhoodSettings(settings: NeighborhoodSettings,account?:string): Promise<void> {
     try {
-      await AsyncStorage.setItem(KEYS.NEIGHBORHOOD_SETTINGS, JSON.stringify(settings));
+      await AsyncStorage.setItem(account ? KEYS.NEIGHBORHOOD_SETTINGS+process.env.EXPO_PUBLIC_SUPABASE_URL+account : KEYS.NEIGHBORHOOD_SETTINGS, JSON.stringify(settings));
     } catch {
       // Ignore write error
     }

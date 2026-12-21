@@ -1,3 +1,4 @@
+import { RadarStats } from './RadarResults';
 import { SettingLabel } from './SettingLabel';
 import { PlatformControls, type Restore } from './PlatformControls';
 import React, { useState } from 'react';
@@ -68,6 +69,7 @@ export function AdminTimeControls({ config, section }: { config: ConfigPanel; se
             : 'Nowsza wersja na serwerze. Cofnij zmiany i sprawdź wartości.'}
         </Text>
       )}
+      {online && editable && (!section || section==='alerts') && !needle && <RadarStats/>}
       {numeric && (
         <>
           <View style={styles.search}>
