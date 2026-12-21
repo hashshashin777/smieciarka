@@ -1,3 +1,4 @@
+import { multiplePendingReports } from '../services/transferSummary';
 import { SettingLabel } from './SettingLabel';
 import { useSettings } from '../hooks/useGlobalSettings';
 import { WYSTAWKA_HOURS, ODDAM_DAYS } from '../utils/listingExpiry';
@@ -105,7 +106,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
   // Sprawy moderacyjne (ADM-02)
   const [cases, setCases] = useState<ModerationCase[]>([]);
   const [isLoadingCases, setIsLoadingCases] = useState(false);
-  const [caseFilterStatus, setCaseFilterStatus] = useState<'all' | 'pending' | 'resolved'>('pending');
+  const [caseFilterStatus, setCaseFilterStatus] = useState<'all' | 'pending' | 'resolved' | 'multiple'>('pending');
 
   // Ustrukturyzowane blokady (ADM-05)
   const [structuredBlocks, setStructuredBlocks] = useState<AdminBlockEntry[]>([]);
@@ -382,6 +383,7 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
   const filteredCases = useMemo(() => {
     return cases.filter((c) => {
       const isPending = (c.caseStatus || c.status || 'pending') === 'pending';
+      if (caseFilterStatus === 'multiple') return multiplePendingReports(c);
       if (caseFilterStatus === 'pending' && !isPending) return false;
       if (caseFilterStatus === 'resolved' && isPending) return false;
       return true;
@@ -803,9 +805,10 @@ export const AdminModerationTab: React.FC<AdminModerationTabProps> = ({
             {(
               [
                 { id: 'pending', label: `Oczekujące (${pendingCasesCount})` },
+                { id: 'multiple', label: 'Wiele zgłoszeń · oczekujące' },
                 { id: 'all', label: `Wszystkie sprawy (${cases.length})` },
                 { id: 'resolved', label: `Rozpatrzone (${cases.length - pendingCasesCount})` },
-              ] as { id: 'pending' | 'all' | 'resolved'; label: string }[]
+              ] as { id: 'pending' | 'all' | 'resolved' | 'multiple'; label: string }[]
             ).map((f) => {
               const selected = caseFilterStatus === f.id;
               return (

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../services/supabase';
 
-type Entry = { title: string; given: boolean; completed: string };
+import { transferSummary, type Transfer as Entry } from '../services/transferSummary';
 
 export function PickupHistory() {
   const [open, toggle] = useState(false);
@@ -19,6 +19,7 @@ export function PickupHistory() {
 
 function Entries() {
   const [rows, setRows] = useState<Entry[]>([]);
+  const summary = transferSummary(rows);
   const [message, setMessage] = useState('Pobieram historię…');
   useEffect(() => {
     let active = true;
@@ -41,6 +42,14 @@ function Entries() {
   return (
     <View style={{ backgroundColor: '#F1F8F5', padding: 12, gap: 12 }}>
       <Text style={{ color: '#40554B' }}>{message}</Text>
+      {rows.length > 0 && (
+        <View style={{ gap: 4 }}>
+          <Text style={{ color: "#065F46", fontWeight: "700" }}>Moja wiarygodność · tylko dla mnie</Text>
+          <Text>Oddano {summary.given} · Odebrano {summary.received}</Text>
+          <Text>ECO · {rows.length} potwierdzonych przekazań w tej historii</Text>
+          <Text>Liczymy potwierdzenia autora. Archiwizacja i głosy nie zwiększają wyniku.</Text>
+        </View>
+      )}
       {rows.map((entry, i) => (
         <View key={entry.completed + i}>
           <Text style={{ color: '#065F46', fontWeight: '700' }}>{entry.title}</Text>
