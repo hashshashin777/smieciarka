@@ -10,6 +10,8 @@ import {
   TextInput,
   View,
   ActivityIndicator,
+  TouchableOpacity,
+  Dimensions, useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
@@ -78,7 +80,56 @@ export function AccountScreen() {
     <Panel key={page + ctx.user?.id + ctx.source?.id} page={page} ctx={ctx} />
   );
 }
-function Panel({ page, ctx }: { page: Section; ctx: Context }) {
+export function AccountButton({ children, style, onLogin }: {
+  children: React.ReactNode;
+  style: React.ComponentProps<typeof TouchableOpacity>["style"];
+  onLogin: () => void;
+}) {
+  const ctx = useContext(AccountContext);
+  const trigger = React.useRef<React.ComponentRef<typeof TouchableOpacity>>(null);
+  const { width, height } = useWindowDimensions();
+  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
+  const close = () => setAnchor(null);
+  useEffect(() => {
+    if (!anchor) return;
+    const subscription = Dimensions.addEventListener("change", close);
+    return () => subscription.remove();
+  }, [anchor]);
+  function open() {
+    if (!ctx?.user) return onLogin();
+    trigger.current?.measureInWindow((x, y, w, h) => {
+      setAnchor({
+        top: Math.max(8, Math.min(y + h + 8, height - 180)),
+        right: Math.max(8, Math.min(width - x - w, width - 368)),
+      });
+    });
+  }
+  return (
+    <>
+      <TouchableOpacity ref={trigger} style={style} onPress={open}
+        accessibilityRole="button" accessibilityLabel="Moje konto"
+        accessibilityState={{ expanded: !!anchor }}>
+        {children}
+      </TouchableOpacity>
+      {anchor && ctx?.user && (
+        <Modal transparent visible onRequestClose={close}>
+          <Pressable style={{flex: 1}} onPress={close} accessibilityLabel="Zamknij menu konta" />
+          <View style={{
+            position: "absolute", ...anchor, width: Math.min(360, width - 16),
+            maxHeight: Math.min(760, height - anchor.top - 16),
+            backgroundColor: ctx.dark ? "#0B211D" : "#F2F7F4",
+            borderRadius: 18, borderWidth: 1, borderColor: "#839C934D",
+            boxShadow: "0 8px 28px rgba(0,30,20,0.18)", overflow: "hidden",
+          }}>
+            <Panel page="home" ctx={ctx} dismiss={close} />
+          </View>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function Panel({ page, ctx, dismiss }: { page: Section; ctx: Context; dismiss?: () => void }) {
   const { user, source, dark } = ctx;
   const publicView = page === "profile" || page === "preview";
   const peer = page === "profile" ? source?.userId : user?.id;
@@ -98,8 +149,10 @@ function Panel({ page, ctx }: { page: Section; ctx: Context }) {
   const ink = dark ? "#F0FDF4" : "#143B31",
     muted = dark ? "#B6CCC7" : "#52665F",
     surface = dark ? "#19362F" : "#FFFFFF";
-  const go = (next: Section) =>
+  const go = (next: Section) => {
+    dismiss?.();
     router.push({ pathname: "/konto/[section]", params: { section: next } });
+  };
   const name =
     (publicView ? card?.display_name : profile.display_name) ||
     (publicView
@@ -406,11 +459,7 @@ function Panel({ page, ctx }: { page: Section; ctx: Context }) {
   const back = () => {
     if (!busy) leaveAccount();
   };
-  return (
-    <Modal visible animationType="none" onRequestClose={back}>
-      <SafeAreaView
-        style={{ flex: 1, backgroundColor: dark ? "#0B211D" : "#F2F7F4" }}
-      >
+  const content = (
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
@@ -419,10 +468,10 @@ function Panel({ page, ctx }: { page: Section; ctx: Context }) {
             alignSelf: "center",
             padding: 20,
             gap: 12,
-            paddingBottom: 60,
+            paddingBottom: dismiss ? 18 : 60,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          {!dismiss && <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <Pressable accessibilityLabel="Wróć" onPress={back} hitSlop={10}>
               <Icon name="arrow-left" color={ink} size={28} />
             </Pressable>
@@ -432,7 +481,7 @@ function Panel({ page, ctx }: { page: Section; ctx: Context }) {
             >
               {sections[page]}
             </Text>
-          </View>
+          </View>}
           {loading || busy ? <ActivityIndicator color={ink} /> : null}
           {!!error && (
             <Text
@@ -569,7 +618,7 @@ function Panel({ page, ctx }: { page: Section; ctx: Context }) {
                   )}
                   {user && <PickupHistory key={user.id} />}
                   {heading("Ustawienia")}
-                  {button("Powiadomienia", ctx.notifications, "bell-outline")}
+                  {button("Powiadomienia", () => { dismiss?.(); ctx.notifications(); }, "bell-outline")}
                   {link("security", "shield-account-outline")}
                   {button(
                     dark ? "Włącz jasny motyw" : "Włącz ciemny motyw",
@@ -740,12 +789,18 @@ function Panel({ page, ctx }: { page: Section; ctx: Context }) {
               "Wyloguj się",
               () =>
                 run(async () => {
-                  await ctx.signOut();
+                  dismiss?.(); await ctx.signOut();
                   router.replace("/");
                 }),
               "logout",
             )}
         </ScrollView>
+  );
+  if (dismiss) return content;
+  return (
+    <Modal visible animationType="none" onRequestClose={back}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: dark ? "#0B211D" : "#F2F7F4" }}>
+        {content}
       </SafeAreaView>
     </Modal>
   );
