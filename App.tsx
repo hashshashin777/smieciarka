@@ -80,6 +80,9 @@ import { NeighborhoodModal } from './src/components/NeighborhoodModal';
 import { CityPickerModal } from './src/components/CityPickerModal';
 import { SpotlightBackground } from './src/components/SpotlightBackground';
 import { LoginScreenModal } from './src/components/LoginScreenModal';
+import { CountBadge } from './src/components/CountBadge';
+import { ReadMessage, useInboxCounts } from './src/hooks/useInboxCounts';
+import { radarCount } from './src/utils/inboxCounts';
 import { ItemChatModal } from './src/components/ItemChatModal';
 import { AccountNotice } from './src/components/AccountModerationTab';
 import { AdminPanelModal } from './src/components/AdminPanelModal';
@@ -406,7 +409,7 @@ export default function App() {
   };
 
   const { width: windowWidth, fontScale } = useWindowDimensions();
-  const showAccountLabel = windowWidth >= 260 + (config.editable ? 44 : 0) + 84 * fontScale;
+  const showAccountLabel = windowWidth >= 306 + (config.editable ? 44 : 0) + 84 * fontScale;
   const isDesktopWeb = Platform.OS === 'web' && windowWidth >= 800;
   const showNotice = (options.persistent || closedNotice !== noticeKey) && (config.platforms ? activeNotice(options,nowTimestamp) : !(Platform.OS==='web' && windowWidth >= 800) && adminSettings.bannerEnabled);
 
@@ -711,12 +714,20 @@ export default function App() {
     if(!next)return;
     await AsyncStorage.setItem(key,JSON.stringify(next));
     const {item,changed,distance,live}=matches[matches.length-1];
-    await notifyNewRadarItem(item,distance,changed,matches.length,live);
+    await notifyNewRadarItem(item,distance,changed,matches.length,live,audience);
     setNotificationsLog(await StorageCache.getNotifications());
   }),[]);
   useEffect(()=>()=>radar.stop(),[radar]);
 
   const chatUserId = options.chat && adminSettings.accountsEnabled ? currentUser?.id : undefined;
+  const { counts, refresh: refreshInbox } = useInboxCounts(currentUser?.id, notificationsVisible);
+  const unreadMessages = chatUserId ? counts?.messages ?? 0 : 0;
+  useEffect(() => {
+    if (!notificationsVisible || !notificationsLog.some(n => !n.read && n.kind === 'radar_item' &&
+      (!n.recipientId || n.recipientId === (currentUser?.id ?? 'guest')))) return;
+    void StorageCache.markRadarRead(currentUser?.id).then(setNotificationsLog);
+  }, [notificationsVisible, notificationsLog, currentUser?.id]);
+
   const openInboxFromPush = useRef(Platform.OS==='web' && typeof window!=='undefined' &&
     new URLSearchParams(window.location.search).get('chat')==='1');
   useEffect(()=>{
@@ -740,13 +751,14 @@ export default function App() {
   useEffect(() => {
     if (!chatUserId) return;
     return ChatRepository.subscribe({ recipientId: chatUserId }, async (conversationId) => {
+      void refreshInbox();
       if (currentUserRef.current?.id !== chatUserId || isChatModalVisibleRef.current ||
         neighborhoodSettingsRef.current.chatAlertsEnabled === false) return;
       await notifyNewChatMessage(conversationId, chatUserId, hasChatPush(chatUserId) &&
         (Platform.OS !== 'web' || document.visibilityState !== 'visible'));
       setNotificationsLog(await StorageCache.getNotifications());
     });
-  }, [chatUserId]);
+  }, [chatUserId, refreshInbox]);
 
   // Harmonogram przypomnień o wygasających ogłoszeniach „Oddam” użytkownika
   useEffect(() => {
@@ -1904,20 +1916,12 @@ export default function App() {
   });
 
   const rankedOffers=notificationsVisible ? rankRadar(items.filter(i=>isItemVisible(i)&&!blocks.some(b=>b.target===i.userId)),neighborhoodSettings,userCoords,config.settings,nowTimestamp,currentUser?.id):[];
-  const visibleNotifications = notificationsLog.filter((notification) =>
-    notification.kind !== 'chat_message' || Boolean(
-      chatUserId && notification.conversationId && notification.recipientId === chatUserId
-    )
+  const visibleNotifications = notificationsLog.filter(n =>
+    n.kind === 'chat_message' ? Boolean(chatUserId && n.conversationId && n.recipientId === chatUserId)
+      : n.kind !== 'radar_item' || !n.recipientId || n.recipientId === (currentUser?.id ?? 'guest')
   );
-  const unreadNotificationsCount =
-    visibleNotifications.filter((notification) => !notification.read).length + expiringOddamItems.length+dueItems.length;
-
-  const openNotificationsModal = () => {
-    setNotificationsVisible(true);
-    StorageCache.markAllNotificationsRead(chatUserId)
-      .then((updated) => setNotificationsLog(updated))
-      .catch(() => {});
-  };
+  const unreadRadar = notificationsVisible ? 0 : radarCount(visibleNotifications, counts?.radar ?? []);
+  const openNotificationsModal = () => setNotificationsVisible(true);
 
   const authDialog=<LoginScreenModal
     key={[options.registration,options.login,options.guests,mode].join('-')}
@@ -2098,10 +2102,20 @@ export default function App() {
             <TouchableOpacity style={styles.mobileAccountButton} onPress={() => setViewMode('saved')} accessibilityRole="button" accessibilityLabel="Zapisane">
               <MaterialCommunityIcons name="heart-outline" size={24} color={dark ? '#A7F3D0' : '#047857'} />
             </TouchableOpacity>
-            <TouchableOpacity style={styles.mobileAccountButton} onPress={openNotificationsModal} accessibilityRole="button" accessibilityLabel="Powiadomienia">
+            {options.chat && adminSettings.accountsEnabled && (
+              <TouchableOpacity style={styles.mobileAccountButton} onPress={() => handleOpenChat()}
+                accessibilityRole="button" accessibilityLabel={`Wiadomości prywatne. Nieprzeczytane: ${unreadMessages}`}>
+                <View>
+                  <MaterialCommunityIcons name="message-text-outline" size={24} color={dark ? '#A7F3D0' : '#047857'} />
+                  <CountBadge count={unreadMessages} />
+                </View>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity style={styles.mobileAccountButton} onPress={openNotificationsModal}
+              accessibilityRole="button" accessibilityLabel={`Powiadomienia. Nowe alerty radaru: ${unreadRadar}`}>
               <View>
                 <MaterialCommunityIcons name="bell-outline" size={24} color={dark ? '#A7F3D0' : '#047857'} />
-                {unreadNotificationsCount > 0 && <View style={styles.notifBadgeDot} />}
+                <CountBadge count={unreadRadar} />
               </View>
             </TouchableOpacity>
             {adminSettings.accountsEnabled&&<AccountButton style={styles.mobileAccountButton} onLogin={openAccount}>
@@ -2741,6 +2755,7 @@ export default function App() {
         {adminSettings.accountsEnabled && authDialog}
 
         {/* Modal czatu sąsiedzkiego o wystawce */}
+        <ReadMessage.Provider value={refreshInbox}>
         <ItemChatModal sendEnabled={options.chatSend&&!paused}
           fromProfile={fromProfile}
           visible={isChatModalVisible&&options.chat}
@@ -2749,6 +2764,8 @@ export default function App() {
           conversationId={chatConversationId}
           currentUser={adminSettings.accountsEnabled ? currentUser : null}
         />
+
+        </ReadMessage.Provider>
 
         {/* Panel Administratora */}
         {currentUser?.id && <AccountNotice key={currentUser.id} />}
@@ -3274,17 +3291,6 @@ const baseStyles = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 4,
     elevation: 4,
-  },
-  notifBadgeDot: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    backgroundColor: '#EF4444',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
   },
   radarStatusBanner: {
     flexDirection: 'row',

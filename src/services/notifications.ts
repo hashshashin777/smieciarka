@@ -212,7 +212,7 @@ export function matchesRadarCriteria(
 export async function notifyNewRadarItem(
   item: PostItem,
   distanceKm: number,
-  changed=false, count=1, live=false
+  changed=false, count=1, live=false, recipientId?: string
 ): Promise<void> {
   const categoryLabel =
     CATEGORIES.find((c) => c.id === item.category)?.label ?? 'Skarb';
@@ -226,6 +226,7 @@ export async function notifyNewRadarItem(
 
   await StorageCache.addNotification({
     kind: 'radar_item',
+    recipientId,
     title,
     body,
     itemId: item.id,

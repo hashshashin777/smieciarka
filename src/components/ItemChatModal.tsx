@@ -3,7 +3,7 @@ import { useSettings } from '../hooks/useGlobalSettings';
 import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  ActivityIndicator, AppState,
   FlatList, Image,
   KeyboardAvoidingView,
   Modal,
@@ -20,6 +20,7 @@ import * as Crypto from 'expo-crypto';
 import { ItemConversation, ItemMessage, PostItem, UserProfile } from '../types';
 import { ChatRepository, ChatTarget } from '../services/chatRepository';
 import { PickupAction } from './PickupAction';
+import { ReadMessage } from '../hooks/useInboxCounts';
 import { ChatInbox } from './ChatInbox';
 
 const ChatEnabled=React.createContext(true);
@@ -72,6 +73,18 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
   const sendingRef = useRef(false);
   const pendingRef = useRef<{ id: string; text: string } | null>(null);
   const scrollRef = useRef<FlatList<ItemMessage>>(null);
+  const markRead = React.useContext(ReadMessage);
+  const latest = messages[messages.length - 1]?.id;
+  useEffect(() => {
+    if (!latest || loadError) return;
+    const markVisible = () => {
+      if (AppState.currentState === 'active') markRead(latest);
+    };
+    markVisible();
+    const listener = AppState.addEventListener('change', markVisible);
+    return () => listener.remove();
+  }, [latest, loadError, markRead]);
+
   const itemId = item?.id;
   const ownerId = item?.userId;
 

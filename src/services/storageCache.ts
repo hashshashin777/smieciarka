@@ -819,11 +819,11 @@ export const StorageCache = {
     }
   },
 
-  async markAllNotificationsRead(userId?: string): Promise<AppNotificationRecord[]> {
+  async markRadarRead(userId?: string): Promise<AppNotificationRecord[]> {
     try {
       const current = await StorageCache.getNotifications();
       const next = current.map((notification) =>
-        notification.kind === 'chat_message' && notification.recipientId !== userId
+        notification.kind !== 'radar_item' || (notification.recipientId && notification.recipientId !== (userId ?? 'guest'))
           ? notification
           : { ...notification, read: true }
       );
