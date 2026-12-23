@@ -1,3 +1,4 @@
+import { AccountButton } from './AccountScreen';
 import {AdContext,AdStrip} from './AdStrip';
 import {desktopBanner, insertAdAfter} from '../utils/adRules';
 import {AvailabilityBadge} from './AvailabilityBadge';
@@ -430,10 +431,10 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 <Text style={styles.addCtaButtonText}>Dodaj ogłoszenie</Text>
               </Pressable>
               {adminSettings.accountsEnabled&&<>{navWidth >= 940 && <View style={styles.accountDivider} />}
-              <TouchableOpacity style={[linkStyle,{paddingVertical:0}]} onPress={onOpenAuth} accessibilityRole="button" accessibilityLabel="Moje konto">
+              <AccountButton style={[linkStyle,{paddingVertical:0}]} onLogin={onOpenAuth}>
                 {navWidth >= 940 && <Text style={styles.navLinkText}>Moje konto</Text>}
                 <AccountAvatar name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} desktop color="#FFFFFF" />
-              </TouchableOpacity></>}
+              </AccountButton></>}
             </View>
           </View>
         </View>

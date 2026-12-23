@@ -23,7 +23,7 @@ import { DarkMode, themed } from './src/hooks/useThemeStyles';
 import { router, Slot } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AccountAvatar } from './src/components/AccountAvatar';
-import { AccountContext } from './src/components/AccountScreen';
+import { AccountContext, AccountButton } from './src/components/AccountScreen';
 import { useFonts } from 'expo-font';
 import { Montserrat_400Regular } from '@expo-google-fonts/montserrat';
 import { EmailConfirmationNotice } from './src/components/EmailConfirmationNotice';
@@ -1933,7 +1933,7 @@ export default function App() {
         notifications:()=>{router.replace('/');setIsNeighborhoodModalVisible(true)},
         open:item=>{router.replace('/');setDetailItem(item)},
         chat:item=>{router.replace('/');handleOpenChat(item,true)}
-      }}><View style={{position:"absolute",width:0,height:0}}><Slot/></View></AccountContext.Provider>
+      }}><View style={{position:"absolute",width:0,height:0}}><Slot/></View>
       {[{ title: 'Powiadomienia', visible: notificationsVisible, close: () => setNotificationsVisible(false) }].map(({ title, visible, close }) => (
         <Modal key={title} visible={visible} transparent animationType="fade" onRequestClose={close}>
           <View style={styles.accountOverlay}>
@@ -2082,10 +2082,10 @@ export default function App() {
                 {unreadNotificationsCount > 0 && <View style={styles.notifBadgeDot} />}
               </View>
             </TouchableOpacity>
-            {adminSettings.accountsEnabled&&<TouchableOpacity style={styles.mobileAccountButton} onPress={openAccount} accessibilityRole="button" accessibilityLabel="Moje konto">
+            {adminSettings.accountsEnabled&&<AccountButton style={styles.mobileAccountButton} onLogin={openAccount}>
               {showAccountLabel && <Text style={[styles.mobileAccountLabel,dark&&{color:'#A7F3D0'}]}>Moje konto</Text>}
               <AccountAvatar name={currentUser?.name|| (currentUser?'Sąsiad':undefined)} uri={avatarUri} color={dark ? '#A7F3D0' : '#047857'} />
-            </TouchableOpacity>}
+            </AccountButton>}
           </View>
         )}
         {update==='suggested'&&<UpdateNotice options={options} required={false} refresh={config.refresh}/>}
@@ -2805,7 +2805,7 @@ export default function App() {
         </Modal>
         </SafeAreaView>
       </View>
-    </DarkMode.Provider>{adBreak.modal}</AdContext.Provider></GlobalSettingsContext.Provider></AvailabilityTime.Provider></SafeAreaProvider>
+    </AccountContext.Provider></DarkMode.Provider>{adBreak.modal}</AdContext.Provider></GlobalSettingsContext.Provider></AvailabilityTime.Provider></SafeAreaProvider>
   );
 }
 
