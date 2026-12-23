@@ -1,3 +1,4 @@
+import { syncChatPush } from '../services/radarCloud';
 import { RadarPush } from './RadarResults';
 import { useSettings } from '../hooks/useGlobalSettings';
 import { POLISH_CITIES, normalizePolishText } from '../constants/cities';
@@ -150,7 +151,11 @@ export const NeighborhoodModal: React.FC<NeighborhoodModalProps> = ({
     const status = await getPushPermissionStatus();
     setPushStatus(status);
     if (status === 'granted') {
-      Alert.alert('Powiadomienia aktywne! 🔔', 'Radar Skarbów może teraz wysyłać alerty na Twoje urządzenie.');
+      if(account && settings.chatAlertsEnabled!==false){
+        try { await syncChatPush(account,publicKey,true); }
+        catch { Alert.alert('Nie udało się włączyć powiadomień czatu', 'Sprawdź połączenie i spróbuj ponownie.'); return; }
+      }
+      Alert.alert('Zezwolono na powiadomienia', 'Zapisz ustawienia, aby zastosować wybrane alerty.');
     } else {
       Alert.alert(
         'Brak zgody na powiadomienia',

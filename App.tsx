@@ -13,7 +13,7 @@ import { GlobalSettingsContext, useGlobalSettings } from './src/hooks/useGlobalS
 import { RadarResults } from './src/components/RadarResults';
 import { rankRadar } from './src/utils/radarRanking';
 import { useRadarAccount } from './src/hooks/useRadarAccount';
-import { stopPush } from './src/services/radarCloud';
+import { stopPush, syncChatPush, hasChatPush } from './src/services/radarCloud';
 import { RadarHistory } from './src/components/RadarHistory';
 import { eventEnabled, radarBatch, radarBudget, mergeHits, type RadarHit } from './src/utils/radar';
 import { guestLimitReached, mapListings } from './src/utils/globalSettings';
@@ -717,12 +717,33 @@ export default function App() {
   useEffect(()=>()=>radar.stop(),[radar]);
 
   const chatUserId = options.chat && adminSettings.accountsEnabled ? currentUser?.id : undefined;
+  const openInboxFromPush = useRef(Platform.OS==='web' && typeof window!=='undefined' &&
+    new URLSearchParams(window.location.search).get('chat')==='1');
+  useEffect(()=>{
+    if(!isDesktopWeb && openInboxFromPush.current && chatUserId){
+      openInboxFromPush.current=false;
+      setIsChatModalVisible(true);
+    }
+  },[chatUserId,isDesktopWeb]);
+
+  const pushAccount = cloudRadar.current;
+  const chatPushEnabled = options.chat && adminSettings.accountsEnabled && pushAccount?.area.chatAlertsEnabled !== false;
+  useEffect(()=>{
+    if(!pushAccount || pushAccount.rev<0)return;
+    const refresh=()=>void syncChatPush(pushAccount.id,pushAccount.key,chatPushEnabled)
+      .catch(()=>console.warn('Nie udało się zsynchronizować powiadomień czatu'));
+    refresh();
+    const listener=AppState.addEventListener('change',state=>{if(state==='active')refresh()});
+    return ()=>listener.remove();
+  },[pushAccount,chatPushEnabled]);
+
   useEffect(() => {
     if (!chatUserId) return;
     return ChatRepository.subscribe({ recipientId: chatUserId }, async (conversationId) => {
       if (currentUserRef.current?.id !== chatUserId || isChatModalVisibleRef.current ||
         neighborhoodSettingsRef.current.chatAlertsEnabled === false) return;
-      await notifyNewChatMessage(conversationId, chatUserId);
+      await notifyNewChatMessage(conversationId, chatUserId, hasChatPush(chatUserId) &&
+        (Platform.OS !== 'web' || document.visibilityState !== 'visible'));
       setNotificationsLog(await StorageCache.getNotifications());
     });
   }, [chatUserId]);
@@ -1512,6 +1533,7 @@ export default function App() {
   };
 
   const handleSignOut = async (incomplete=false) => {
+    if(currentUser)await syncChatPush(currentUser.id,'',false).catch(()=>{});
     if(currentUser)await stopPush(currentUser.id).catch(()=>{});
     await AuthService.signOut();
     setIsChatModalVisible(false);
