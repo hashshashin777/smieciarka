@@ -260,7 +260,6 @@ export function ItemChatModal({ sendEnabled=true,fromProfile, visible, onClose, 
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView style={styles.panel} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <AdStrip slot="chat"/>
           <ChatEnabled.Provider value={sendEnabled}><ChatPanel
             fromProfile={fromProfile}
             key={currentUser.id + ':' + (conversationId ?? item?.id ?? 'inbox')}
@@ -269,6 +268,7 @@ export function ItemChatModal({ sendEnabled=true,fromProfile, visible, onClose, 
             userId={currentUser.id}
             onClose={onClose}
           /></ChatEnabled.Provider>
+          <AdStrip slot="chat"/>
         </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>

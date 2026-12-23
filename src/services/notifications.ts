@@ -253,7 +253,7 @@ export async function notifyNewRadarItem(
   }
 }
 
-export async function notifyNewChatMessage(conversationId: string, recipientId: string): Promise<void> {
+export async function notifyNewChatMessage(conversationId: string, recipientId: string, logOnly = false): Promise<void> {
   const title = 'Nowa prywatna wiadomość';
   const body = 'Otwórz Wystawkę, aby przeczytać wiadomość.';
 
@@ -264,6 +264,7 @@ export async function notifyNewChatMessage(conversationId: string, recipientId: 
     conversationId,
     recipientId,
   });
+  if (logOnly) return;
 
   if (Platform.OS === 'web') {
     showWebBrowserNotification(title, body);

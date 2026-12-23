@@ -147,7 +147,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   const compact = navWidth < 1140;
   const logoHeight = (compact ? 48 : 64.8) * 1.1;
   const linkStyle = compact ? [styles.navLink, { paddingHorizontal: 7 }] : styles.navLink;
-  const [requestedTab, setActiveTab] = useState<DesktopTab>('map');
+  const [requestedTab, setActiveTab] = useState<DesktopTab>(()=>typeof window!=='undefined' && new URLSearchParams(window.location.search).get('chat')==='1'?'chat':'map');
   const activeTab=allowedView(requestedTab,options,'all');
   const [localSearch, setLocalSearch] = useState(searchQuery);
 
@@ -209,7 +209,9 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   };
 
   // Sync tab change with filterType
+  const page = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
   const handleTabChange = (tab: DesktopTab) => {
+    if(tab==='chat') page.current?.scrollTo({y:0,animated:false});
     setActiveTab(tab);
     if (tab === 'wystawka') {
       onSelectFilterType('wystawka');
@@ -318,7 +320,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
   const mapCenterLng = selectedCity?.longitude || 22.5684;
 
   return (
-    <ScrollView
+    <ScrollView ref={page}
       style={styles.pageContainer}
       contentContainerStyle={styles.pageContent}
       showsVerticalScrollIndicator={true}
@@ -439,6 +441,18 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
           </View>
         </View>
       </header>
+      {activeTab === 'chat' && (
+        <View style={[styles.mainContentWrapper, {alignSelf:'center',paddingTop:8}]}>
+          {/* WIDOK: CZAT I WIADOMOŚCI */}
+            <DesktopChatView
+              currentUser={adminSettings.accountsEnabled ? currentUser : null}
+              accountsEnabled={adminSettings.accountsEnabled}
+              onOpenAuth={onOpenAuth}
+              onOpenConversation={onOpenConversation}
+            />
+          <AdStrip slot="chat"/>
+        </View>
+      )}
 
       {/* 2. HERO SEARCH SECTION (Białe czyste tło z panoramicznym banerem i wyszukiwarką) */}
       <section style={{ width: '100%' } as any}>
@@ -1127,7 +1141,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
           {requestedTab!==activeTab&&<Text style={{color:'#334155',padding:12}}>Ta sekcja jest niedostępna. Pokazujemy listę ogłoszeń.</Text>}
         {headerBanner==='map'&&<AdStrip slot="map"/>}
         {activeTab==='board'&&<AdStrip slot="board"/>}
-        {activeTab==='chat'&&<AdStrip slot="chat"/>}
+
         {activeTab==='saved'&&<AdStrip slot="saved"/>}
         {activeTab === 'map' && (
             <View style={styles.mapTabWrapper}>
@@ -1499,15 +1513,6 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
             </View>
           )}
 
-          {/* WIDOK: CZAT I WIADOMOŚCI */}
-          {activeTab === 'chat' && (
-            <DesktopChatView
-              currentUser={adminSettings.accountsEnabled ? currentUser : null}
-              accountsEnabled={adminSettings.accountsEnabled}
-              onOpenAuth={onOpenAuth}
-              onOpenConversation={onOpenConversation}
-            />
-          )}
         </View>
       </main>
 
