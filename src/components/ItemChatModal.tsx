@@ -12,13 +12,15 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Crypto from 'expo-crypto';
 import { ItemConversation, ItemMessage, PostItem, UserProfile } from '../types';
-import { ChatRepository, ChatTarget } from '../services/chatRepository';
+import { CHAT_PAGE_SIZE, ChatRepository, ChatTarget } from '../services/chatRepository';
+import { threadListings, type ListingMessage, type ThreadListing } from '../utils/threadListings';
 import { PickupAction } from './PickupAction';
 import { ReadMessage } from '../hooks/useInboxCounts';
 import { AccountAvatar } from './AccountAvatar';
@@ -41,23 +43,67 @@ interface ChatHeaderProps {
   title: string;
   subtitle?: string;
   avatar?: React.ReactNode;
+  listing?: React.ReactNode;
   onBack: () => void;
 }
 
-function ChatHeader({ title, subtitle, avatar, onBack }: ChatHeaderProps) {
+function ChatHeader({ title, subtitle, avatar, listing, onBack }: ChatHeaderProps) {
   const styles=useThemeStyles(baseStyles);
+  const { width, fontScale } = useWindowDimensions();
+  const compact = Math.min(width, 760) < 630 * fontScale;
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, compact && styles.headerWrap]}>
       <Pressable onPress={onBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Wróć">
         <MaterialCommunityIcons name="arrow-left" size={24} color="#0F172A" />
       </Pressable>
-      <View style={styles.headerText}>
+      <View style={listing && !compact ? styles.headerPeer : styles.headerText}>
         <View style={styles.titleRow}>
           <Text style={styles.heading} numberOfLines={1}>{title}</Text>
           {avatar}
         </View>
         {subtitle ? <Text style={styles.subheading} numberOfLines={1}>{subtitle}</Text> : null}
       </View>
+      {listing && (
+        <View style={compact ? styles.listingBelow : styles.listingBeside}>
+          {listing}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function ListingSummary({ listings, userId }: { listings: ThreadListing[]; userId: string }) {
+  const styles = useThemeStyles(baseStyles);
+  const [selected, setSelected] = useState<string>();
+  const index = Math.max(0, listings.findIndex(entry => entry.key === selected));
+  const listing = listings[index];
+  return (
+    <View style={styles.summary}>
+      <View style={styles.listingInfo}>
+        {listing.photo?.startsWith('https://') && (
+          <Image source={{ uri: listing.photo }} style={styles.thumbnail} accessible={false} />
+        )}
+        <Text style={styles.listingTitle} numberOfLines={2}>{listing.title}</Text>
+        {listings.length > 1 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Następne ogłoszenie. Teraz ${index + 1} z ${listings.length}`}
+            style={styles.switchListing}
+            onPress={() => setSelected(listings[(index + 1) % listings.length].key)}
+          >
+            <Text style={styles.position}>{index + 1}/{listings.length}</Text>
+            <MaterialCommunityIcons name="chevron-right" size={18} color="#059669" />
+          </Pressable>
+        )}
+      </View>
+      {listing.itemId && listing.senderId && (
+        <PickupAction
+          key={listing.key}
+          id={listing.itemId}
+          sender={listing.senderId}
+          mine={listing.senderId === userId}
+        />
+      )}
     </View>
   );
 }
@@ -77,6 +123,7 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
   const [activeId, setActiveId] = useState<string | null>(null);
   const [conversation, setConversation] = useState<ItemConversation | null>(null);
   const [messages, setMessages] = useState<ItemMessage[]>([]);
+  const [history, setHistory] = useState<ListingMessage[]>([]);
   const [attach, setAttach] = useState(Boolean(item && !fromProfile));
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
@@ -145,6 +192,16 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
     };
   }, [activeId, userId]);
 
+  const fullPage = messages.length >= CHAT_PAGE_SIZE;
+  useEffect(() => {
+    if (!activeId || !fullPage) return;
+    let active = true;
+    void ChatRepository.fetchListingHistory(userId, activeId).then(rows => {
+      if (active) setHistory(rows);
+    });
+    return () => { active = false; };
+  }, [activeId, fullPage, userId]);
+
   async function send() {
     if(!enabled)return;
     const text = draft.trim();
@@ -184,6 +241,10 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
   const peer = conversation ? chatPeer(conversation, userId)
     : ownerId && !loading && !loadError ? { id: ownerId, name: item?.authorName } : null;
   const avatars = useChatAvatars(userId, peer ? [peer.id] : [], !conversation && !activeId);
+  const listings = React.useMemo(
+    () => threadListings(fullPage ? [...history, ...messages] : messages, attach ? item : null),
+    [fullPage, history, messages, attach, item],
+  );
   const canSend = enabled && !loading && !loadError && !sending;
 
   return (
@@ -193,7 +254,7 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
         avatar={peer && (
           <AccountAvatar uri={avatars[peer.id]} name={peer.name ?? 'Sąsiad'} size={36} color="#059669" />
         )}
-        subtitle={attach ? item?.title : undefined}
+        listing={listings.length ? <ListingSummary listings={listings} userId={userId} /> : null}
         onBack={onBack}
       />
       <FlatList
@@ -213,11 +274,6 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
           return (
             <View style={[styles.bubble, mine && styles.ownBubble]}>
               <Text style={styles.sender}>{mine ? 'Ty' : message.senderName}</Text>
-              {message.listingTitle && <View style={{flexDirection:'row',alignItems:'center',gap:8,marginVertical:6}}>
-                {message.listingPhoto?.startsWith('https://') && <Image source={{uri:message.listingPhoto}} style={{width:48,height:48,borderRadius:8}}/>}
-                <Text style={[styles.message,{flexShrink:1,fontWeight:'700'}]}>{message.listingTitle}</Text>
-              </View>}
-              {message.itemId && message.listingTitle && <PickupAction id={message.itemId} sender={message.senderId} mine={mine}/>}
               <Text style={styles.message}>{message.text}</Text>
             </View>
           );
@@ -308,7 +364,17 @@ const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F8FAFC' },
   panel: { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center', backgroundColor: '#FFFFFF' },
   header: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 10, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  headerWrap: { flexWrap: 'wrap' },
   headerText: { flex: 1 },
+  headerPeer: { maxWidth: '36%', flexShrink: 1 },
+  listingBelow: { width: '100%' },
+  listingBeside: { flex: 1, minWidth: 0, marginLeft: 10, paddingLeft: 14, borderLeftWidth: 1, borderColor: '#E2E8F0' },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  listingInfo: { flexDirection: 'row', flexBasis: 148, flexGrow: 1, flexShrink: 1, alignItems: 'center', gap: 8 },
+  thumbnail: { width: 40, height: 40, borderRadius: 8 },
+  listingTitle: { flex: 1, color: '#0F172A', fontSize: 14, fontWeight: '700' },
+  switchListing: { flexDirection: 'row', alignItems: 'center', minHeight: 44, minWidth: 44 },
+  position: { color: '#047857', fontSize: 13, fontWeight: '600' },
   back: { padding: 6 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   heading: { flexShrink: 1, color: '#0F172A', fontSize: 18, fontWeight: '700' },

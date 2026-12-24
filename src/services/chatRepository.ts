@@ -2,6 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthProvider, ItemConversation, ItemMessage } from '../types';
 import { AppResult, fail, ok } from '../types/result';
 import { supabase } from './supabase';
+import type { ListingMessage } from '../utils/threadListings';
+
+export const CHAT_PAGE_SIZE = 100;
 
 const LEGACY_CHAT_PREFIX = 'smieciarka_chat_v2_';
 const CONVERSATION_COLUMNS = 'id,item_id,item_title,owner_id,owner_name,requester_id,requester_name,created_at';
@@ -118,9 +121,28 @@ export const ChatRepository = {
       .eq('conversation_id', conversationId)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
-      .limit(100);
+      .limit(CHAT_PAGE_SIZE);
     if (error) return fail('NETWORK', 'Nie udało się wczytać wiadomości.', error);
     return ok((data ?? []).reverse().map(mapMessage));
+  },
+
+  // A listing may have been attached long before the most recent page of text.
+  async fetchListingHistory(userId: string, conversationId: string): Promise<ListingMessage[]> {
+    const client = await chatClient(userId);
+    if (!client.ok) return [];
+    const { data, error } = await client.data
+      .from('item_messages')
+      .select('id,item_id,sender_id,listing_title,listing_photo')
+      .eq('conversation_id', conversationId)
+      .not('listing_title', 'is', null)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(CHAT_PAGE_SIZE);
+    if (error) return [];
+    return (data ?? []).reverse().map(row => ({
+      id: row.id, itemId: row.item_id, senderId: row.sender_id,
+      listingTitle: row.listing_title, listingPhoto: row.listing_photo,
+    }));
   },
 
   async sendMessage(
