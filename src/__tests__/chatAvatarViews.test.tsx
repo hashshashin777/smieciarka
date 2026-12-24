@@ -10,7 +10,7 @@ jest.mock('../services/chatRepository', () => ({
     subscribe: jest.fn(() => () => {}),
     listConversations: jest.fn(), findConversation: jest.fn(),
     fetchMessages: jest.fn(async () => ({ ok: true, data: [] })),
-    fetchListingHistory: jest.fn(),
+    fetchListingSnapshot: jest.fn(),
   },
 }));
 jest.mock('../services/supabase', () => ({
@@ -24,7 +24,7 @@ jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView
 jest.mock('../utils/helpers', () => ({ formatRelativeTime: () => '1 min' }));
 
 const conversation = {
-  id: 'thread', ownerId: 'owner', ownerName: 'Ja', requesterId: 'peer', requesterName: 'Jan Kowalski',
+  id: 'thread', itemId: 'item', itemTitle: 'Słuchawki Marshall', ownerId: 'owner', ownerName: 'Ja', requesterId: 'peer', requesterName: 'Jan Kowalski',
 };
 const user = { id: 'owner', name: 'Ja', email: '', provider: 'email' as const, createdAt: '' };
 
@@ -36,13 +36,16 @@ function visibleContent(node: TestNode): string[] {
 }
 
 test('avatar comes before the name in the list and after the name in the thread', async () => {
-  (ChatRepository.listConversations as jest.Mock).mockResolvedValue({ ok: true, data: [conversation] });
+  (ChatRepository.listConversations as jest.Mock).mockResolvedValue({ ok: true, data: [
+    conversation, { ...conversation, id: 'thread-2', itemId: 'other', itemTitle: 'Fotel' },
+  ] });
   (ChatRepository.findConversation as jest.Mock).mockResolvedValue({ ok: true, data: conversation });
   const root = createRoot();
   const order = () => visibleContent(root.container).filter(t => t === 'Jan Kowalski' || t === 'avatar');
   try {
     await act(async () => root.render(<ChatInbox userId="owner" onSelect={jest.fn()} />));
-    expect(order()).toEqual(['avatar', 'Jan Kowalski']);
+    expect(order()).toEqual(['avatar', 'Jan Kowalski', 'avatar', 'Jan Kowalski']);
+    expect(visibleContent(root.container)).toEqual(expect.arrayContaining(['Słuchawki Marshall', 'Fotel']));
     await act(async () => root.render(
       <ItemChatModal visible onClose={jest.fn()} currentUser={user} item={null} conversationId="thread" />
     ));
@@ -83,9 +86,9 @@ test('keeps the previous listing above a full page of plain replies', async () =
   (ChatRepository.fetchMessages as jest.Mock).mockResolvedValueOnce({ ok: true, data:
     Array.from({ length: 100 }, (_, i) => ({ id: String(i), senderId: 'owner', text: 'Wiadomość ' + i })),
   });
-  (ChatRepository.fetchListingHistory as jest.Mock).mockResolvedValueOnce([
-    { id: 'old', itemId: 'item', senderId: 'peer', listingTitle: 'Stół' },
-  ]);
+  (ChatRepository.fetchListingSnapshot as jest.Mock).mockResolvedValueOnce({
+    itemId: 'item', senderId: 'peer', listingTitle: 'Stół',
+  });
   const root = createRoot();
   try {
     await act(async () => root.render(
@@ -94,7 +97,7 @@ test('keeps the previous listing above a full page of plain replies', async () =
     const labels = visibleContent(root.container);
     expect(labels).toContain('Stół');
     expect(labels).toContain('Potwierdź odbiorcę');
-    expect(ChatRepository.fetchListingHistory).toHaveBeenCalledWith('owner', 'thread');
+    expect(ChatRepository.fetchListingSnapshot).toHaveBeenCalledWith('owner', 'thread');
   } finally {
     await act(async () => root.unmount());
   }

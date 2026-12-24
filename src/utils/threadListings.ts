@@ -1,41 +1,36 @@
-import type { ItemMessage, PostItem } from '../types';
+import type { ItemConversation, ItemMessage, PostItem } from '../types';
 
-export type ListingMessage = Pick<ItemMessage, 'id' | 'itemId' | 'senderId' | 'listingTitle' | 'listingPhoto'>;
+export type ListingMessage = Pick<ItemMessage, 'itemId' | 'senderId' | 'listingTitle' | 'listingPhoto'>;
 
 export interface ThreadListing {
-  key: string;
   itemId: string | null;
   title: string;
   photo?: string;
   senderId?: string;
 }
 
-// Messages arrive oldest first. Keep the latest snapshot and sender for each listing.
-export function threadListings(messages: ListingMessage[], pending: PostItem | null): ThreadListing[] {
-  const listings = new Map<string, ThreadListing>();
+// The conversation fixes the subject. Only a matching attachment grants a pickup action.
+export function threadListing(
+  conversation: Pick<ItemConversation, 'itemId' | 'itemTitle'> | null,
+  pending: Pick<PostItem, 'id' | 'title' | 'photos'> | null,
+  messages: ListingMessage[],
+  older: ListingMessage | null,
+): ThreadListing | null {
+  const itemId = conversation ? conversation.itemId : pending?.id ?? null;
+  const preview = pending?.id === itemId ? pending : null;
+  let attachment = older?.itemId === itemId ? older : null;
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
-    if (!message.listingTitle) continue;
-    const key = message.itemId ?? 'removed:' + message.id;
-    if (!listings.has(key)) {
-      listings.set(key, {
-        key,
-        itemId: message.itemId,
-        title: message.listingTitle,
-        photo: message.listingPhoto,
-        senderId: message.senderId,
-      });
+    if (message.itemId === itemId && message.listingTitle) {
+      attachment = message;
+      break;
     }
   }
-
-  if (!pending) return Array.from(listings.values());
-  const previous = listings.get(pending.id);
-  listings.delete(pending.id);
-  return [{
-    key: pending.id,
-    itemId: pending.id,
-    title: pending.title,
-    photo: pending.photos[0] ?? previous?.photo,
-    senderId: previous?.senderId,
-  }, ...listings.values()];
+  const title = preview?.title || attachment?.listingTitle || conversation?.itemTitle;
+  if (!title) return null;
+  return {
+    itemId, title,
+    photo: preview?.photos[0] ?? attachment?.listingPhoto,
+    senderId: attachment?.senderId,
+  };
 }
