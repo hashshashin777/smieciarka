@@ -21,6 +21,9 @@ import { ItemConversation, ItemMessage, PostItem, UserProfile } from '../types';
 import { ChatRepository, ChatTarget } from '../services/chatRepository';
 import { PickupAction } from './PickupAction';
 import { ReadMessage } from '../hooks/useInboxCounts';
+import { AccountAvatar } from './AccountAvatar';
+import { chatPeer } from '../services/chatAvatars';
+import { useChatAvatars } from '../hooks/useChatAvatars';
 import { ChatInbox } from './ChatInbox';
 
 const ChatEnabled=React.createContext(true);
@@ -34,7 +37,14 @@ interface ItemChatModalProps {
   currentUser: UserProfile | null;
 }
 
-function ChatHeader({ title, subtitle, onBack }: { title: string; subtitle?: string; onBack: () => void }) {
+interface ChatHeaderProps {
+  title: string;
+  subtitle?: string;
+  avatar?: React.ReactNode;
+  onBack: () => void;
+}
+
+function ChatHeader({ title, subtitle, avatar, onBack }: ChatHeaderProps) {
   const styles=useThemeStyles(baseStyles);
   return (
     <View style={styles.header}>
@@ -42,7 +52,10 @@ function ChatHeader({ title, subtitle, onBack }: { title: string; subtitle?: str
         <MaterialCommunityIcons name="arrow-left" size={24} color="#0F172A" />
       </Pressable>
       <View style={styles.headerText}>
-        <Text style={styles.heading} numberOfLines={1}>{title}</Text>
+        <View style={styles.titleRow}>
+          <Text style={styles.heading} numberOfLines={1}>{title}</Text>
+          {avatar}
+        </View>
         {subtitle ? <Text style={styles.subheading} numberOfLines={1}>{subtitle}</Text> : null}
       </View>
     </View>
@@ -168,15 +181,18 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
     }
   }
 
-  const otherName = conversation
-    ? userId === conversation.ownerId ? conversation.requesterName : conversation.ownerName
-    : item?.authorName;
+  const peer = conversation ? chatPeer(conversation, userId)
+    : ownerId && !loading && !loadError ? { id: ownerId, name: item?.authorName } : null;
+  const avatars = useChatAvatars(userId, peer ? [peer.id] : [], !conversation && !activeId);
   const canSend = enabled && !loading && !loadError && !sending;
 
   return (
     <>
       <ChatHeader
-        title={otherName ?? 'Prywatna rozmowa'}
+        title={peer?.name ?? item?.authorName ?? 'Prywatna rozmowa'}
+        avatar={peer && (
+          <AccountAvatar uri={avatars[peer.id]} name={peer.name ?? 'Sąsiad'} size={36} color="#059669" />
+        )}
         subtitle={attach ? item?.title : undefined}
         onBack={onBack}
       />
@@ -294,7 +310,8 @@ const baseStyles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 10, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
   headerText: { flex: 1 },
   back: { padding: 6 },
-  heading: { color: '#0F172A', fontSize: 18, fontWeight: '700' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  heading: { flexShrink: 1, color: '#0F172A', fontSize: 18, fontWeight: '700' },
   subheading: { color: '#475569', marginTop: 3 },
   messages: { padding: 16, gap: 10, flexGrow: 1 },
   notice: { color: '#475569', textAlign: 'center', padding: 18 },

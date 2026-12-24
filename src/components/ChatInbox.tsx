@@ -4,6 +4,9 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ItemConversation } from '../types';
 import { ChatRepository } from '../services/chatRepository';
+import { AccountAvatar } from './AccountAvatar';
+import { chatPeer } from '../services/chatAvatars';
+import { useChatAvatars } from '../hooks/useChatAvatars';
 import { formatRelativeTime } from '../utils/helpers';
 
 interface ChatInboxProps {
@@ -37,11 +40,17 @@ export function ChatInbox({ userId, itemId, onSelect }: ChatInboxProps) {
     };
   }, [userId, itemId]);
 
+  const avatars = useChatAvatars(userId, (conversations ?? []).flatMap(conversation => {
+    const peer = chatPeer(conversation, userId);
+    return peer ? [peer.id] : [];
+  }));
+
   if (!conversations) return <ActivityIndicator style={styles.state} color="#059669" />;
 
   return (
     <FlatList
       data={conversations}
+      extraData={avatars}
       keyExtractor={(conversation) => conversation.id}
       contentContainerStyle={styles.list}
       ListEmptyComponent={
@@ -50,7 +59,9 @@ export function ChatInbox({ userId, itemId, onSelect }: ChatInboxProps) {
         </Text>
       }
       renderItem={({ item: conversation }) => {
-        const name = userId === conversation.ownerId ? conversation.requesterName : conversation.ownerName;
+        const peer = chatPeer(conversation, userId);
+        if (!peer) return null;
+        const { id, name } = peer;
         return (
           <Pressable
             onPress={() => onSelect(conversation)}
@@ -58,10 +69,9 @@ export function ChatInbox({ userId, itemId, onSelect }: ChatInboxProps) {
             accessibilityLabel={`Rozmowa z ${name}`}
             style={styles.row}
           >
-            <MaterialCommunityIcons name="account-outline" size={23} color="#059669" />
+            <AccountAvatar uri={avatars[id]} name={name} size={36} color="#059669" />
             <View style={styles.description}>
               <Text style={styles.title} numberOfLines={1}>{name}</Text>
-
             </View>
             <Text style={styles.time}>{formatRelativeTime(conversation.createdAt)}</Text>
             <MaterialCommunityIcons name="chevron-right" size={20} color="#64748B" />
@@ -78,7 +88,8 @@ const baseStyles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     gap: 12,
-    padding: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
