@@ -5,17 +5,18 @@ import { ItemChatModal } from '../components/ItemChatModal';
 import { ChatRepository } from '../services/chatRepository';
 
 jest.mock('../services/chatRepository', () => ({
+  CHAT_PAGE_SIZE: 100,
   ChatRepository: {
     subscribe: jest.fn(() => () => {}),
     listConversations: jest.fn(), findConversation: jest.fn(),
     fetchMessages: jest.fn(async () => ({ ok: true, data: [] })),
+    fetchListingHistory: jest.fn(),
   },
 }));
 jest.mock('../services/supabase', () => ({
   supabase: { rpc: jest.fn(async () => ({ data: [{peer_id: 'peer', avatar: 'portrait.jpg'}] })) },
 }));
 jest.mock('../components/AdStrip', () => ({ AdStrip: () => null }));
-jest.mock('../components/PickupAction', () => ({ PickupAction: () => null }));
 jest.mock('../hooks/useGlobalSettings', () => ({ useSettings: () => ({ messageLength: 300 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: 'Gradient' }));
@@ -29,6 +30,7 @@ const user = { id: 'owner', name: 'Ja', email: '', provider: 'email' as const, c
 
 function visibleContent(node: TestNode): string[] {
   if (typeof node === 'string') return [node];
+  if (JSON.stringify(node.props.source)?.includes('listing.jpg')) return ['thumbnail'];
   if (JSON.stringify(node.props.source)?.includes('portrait.jpg')) return ['avatar'];
   return node.children.flatMap(visibleContent);
 }
@@ -45,6 +47,54 @@ test('avatar comes before the name in the list and after the name in the thread'
       <ItemChatModal visible onClose={jest.fn()} currentUser={user} item={null} conversationId="thread" />
     ));
     expect(order()).toEqual(['Jan Kowalski', 'avatar']);
+  } finally {
+    await act(async () => root.unmount());
+  }
+}, 30000);
+
+test.each([
+  ['owner', 'Opinia po odbiorze'],
+  ['peer', 'Potwierdź odbiorcę'],
+])('one listing with the right action is above every message from %s', async (senderId, action) => {
+  (ChatRepository.findConversation as jest.Mock).mockResolvedValue({ ok: true, data: conversation });
+  const attachment = { itemId: 'item', senderId, senderName: 'Autor', listingTitle: 'Słuchawki Marshall',
+    listingPhoto: 'https://example.com/listing.jpg' };
+  (ChatRepository.fetchMessages as jest.Mock).mockResolvedValueOnce({ ok: true, data: [
+    { ...attachment, id: 'm1', text: 'Czy są dostępne?' },
+    { ...attachment, id: 'm2', text: 'Kiedy można odebrać?' },
+    { id: 'm3', senderId: 'peer', text: 'Jutro' },
+  ] });
+  const root = createRoot();
+  try {
+    await act(async () => root.render(
+      <ItemChatModal visible onClose={jest.fn()} currentUser={user} item={null} conversationId="thread" />
+    ));
+    const labels = visibleContent(root.container);
+    const expected = ['Jan Kowalski', 'avatar', 'thumbnail', 'Słuchawki Marshall', action,
+      'Czy są dostępne?', 'Kiedy można odebrać?', 'Jutro'];
+    expect(labels.filter(label => expected.includes(label))).toEqual(expected);
+  } finally {
+    await act(async () => root.unmount());
+  }
+}, 30000);
+
+test('keeps the previous listing above a full page of plain replies', async () => {
+  (ChatRepository.findConversation as jest.Mock).mockResolvedValue({ ok: true, data: conversation });
+  (ChatRepository.fetchMessages as jest.Mock).mockResolvedValueOnce({ ok: true, data:
+    Array.from({ length: 100 }, (_, i) => ({ id: String(i), senderId: 'owner', text: 'Wiadomość ' + i })),
+  });
+  (ChatRepository.fetchListingHistory as jest.Mock).mockResolvedValueOnce([
+    { id: 'old', itemId: 'item', senderId: 'peer', listingTitle: 'Stół' },
+  ]);
+  const root = createRoot();
+  try {
+    await act(async () => root.render(
+      <ItemChatModal visible onClose={jest.fn()} currentUser={user} item={null} conversationId="thread" />
+    ));
+    const labels = visibleContent(root.container);
+    expect(labels).toContain('Stół');
+    expect(labels).toContain('Potwierdź odbiorcę');
+    expect(ChatRepository.fetchListingHistory).toHaveBeenCalledWith('owner', 'thread');
   } finally {
     await act(async () => root.unmount());
   }
