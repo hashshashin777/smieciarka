@@ -1,3 +1,5 @@
+import { ListingShareDialog } from './ListingShareDialog';
+import { listingShareData, isMobileBrowser } from '../utils/listingShare';
 import { BookingPanel } from './BookingPanel';
 import {AvailabilityBadge} from './AvailabilityBadge';
 import { useSettings } from '../hooks/useGlobalSettings';
@@ -14,6 +16,7 @@ import {
   ScrollView,
   Alert,
   Share,
+  Platform,
   Dimensions,
   ActivityIndicator,
 } from 'react-native';
@@ -75,7 +78,8 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   const globalConfig = useSettings();
   const [isOwner, setIsOwner] = useState(false);
 
-  useWebModalEscape(visible, onDismissListing);
+  const [showShare, setShowShare] = useState(false);
+  useWebModalEscape(visible && !showShare, onDismissListing);
 
   useEffect(() => {
     let isMounted = true;
@@ -199,11 +203,23 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   };
 
   const handleShare = async () => {
+    const data = listingShareData(item);
+    if (Platform.OS === 'web') {
+      if (isMobileBrowser(navigator) && navigator.share) {
+        try {
+          await navigator.share(data);
+          return;
+        } catch (error) {
+          if ((error as Error)?.name === 'AbortError') return;
+        }
+      }
+      setShowShare(true);
+      return;
+    }
     try {
-      await Share.share({
-        title: `Wystawka: ${item.title}`,
-        message: `Sprawdź to znalezisko na Wystawce: „${item.title}” w okolicy ${item.location.address || 'mapy'}! 🚛💚\n\nRatuj rzeczy przed śmietnikiem: https://wystawka.fun/item/${item.id}`,
-      });
+      await Share.share(Platform.OS === 'ios'
+        ? { title: data.title, message: data.text, url: data.url }
+        : { title: data.title, message: data.text + '\n' + data.url });
     } catch {
       Alert.alert('Nie udało się udostępnić', 'Spróbuj ponownie za chwilę.');
     }
@@ -661,6 +677,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
           </View>
         </ScrollView>
       </SafeAreaView>
+      {showShare && <ListingShareDialog item={item} onClose={() => setShowShare(false)} />}
     </Modal>
   );
 };

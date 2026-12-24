@@ -4,6 +4,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ItemConversation } from '../types';
 import { ChatRepository } from '../services/chatRepository';
+import { ListingThumbnail } from './ListingThumbnail';
 import { AccountAvatar } from './AccountAvatar';
 import { chatPeer } from '../services/chatAvatars';
 import { useChatAvatars } from '../hooks/useChatAvatars';
@@ -73,7 +74,10 @@ export function ChatInbox({ userId, itemId, onSelect }: ChatInboxProps) {
             <AccountAvatar uri={avatars[id]} name={name} size={36} color="#059669" />
             <View style={styles.description}>
               <Text style={styles.title} numberOfLines={1}>{name}</Text>
-              <Text style={styles.subject} numberOfLines={1}>{subject}</Text>
+              <View style={styles.listing}>
+                <ListingThumbnail uri={conversation.itemPhoto} size={32} />
+                <Text style={styles.subject} numberOfLines={2}>{subject}</Text>
+              </View>
             </View>
             <Text style={styles.time}>{formatRelativeTime(conversation.createdAt)}</Text>
             <MaterialCommunityIcons name="chevron-right" size={20} color="#64748B" />
@@ -89,17 +93,18 @@ const baseStyles = StyleSheet.create({
   row: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 12,
-    paddingHorizontal: 12,
+    gap: 8,
+    paddingHorizontal: 10,
     paddingVertical: 9,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
   },
-  description: { flex: 1 },
+  description: { flex: 1, minWidth: 0 },
+  listing: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 5 },
   title: { color: '#0F172A', fontSize: 15, fontWeight: '700' },
-  subject: { color: '#475569', marginTop: 3, fontSize: 13 },
+  subject: { flex: 1, color: '#475569', fontSize: 13 },
   time: { color: '#64748B', fontSize: 12 },
   state: { padding: 20, color: '#475569', textAlign: 'center' },
 });

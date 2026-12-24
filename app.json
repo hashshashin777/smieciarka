@@ -31,27 +31,7 @@
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION"
       ],
-      "predictiveBackGestureEnabled": true,
-      "intentFilters": [
-        {
-          "action": "VIEW",
-          "autoVerify": true,
-          "data": [
-            {
-              "scheme": "wystawka"
-            },
-            {
-              "scheme": "https",
-              "host": "wystawka.fun",
-              "pathPrefix": "/item"
-            }
-          ],
-          "category": [
-            "BROWSABLE",
-            "DEFAULT"
-          ]
-        }
-      ]
+      "predictiveBackGestureEnabled": true
     },
     "plugins": [
       "expo-router",

@@ -42,3 +42,18 @@ test('opening a notification still looks up the exact conversation', async () =>
   await ChatRepository.findConversation('viewer', { conversationId: 'thread-2' });
   expect(query.eq.mock.calls).toEqual([['id', 'thread-2']]);
 });
+
+test('inbox selects only the cover and keeps threads even when the offer is gone', async () => {
+  const query = mockThreads();
+  const thread = { id: 'thread', item_id: 'desk', item_title: 'Biurko' };
+  (query.order as jest.Mock).mockResolvedValue({ data: [
+    { ...thread, listing: { title: 'Biurko dębowe', photo: 'https://example.com/desk.jpg' } },
+    { ...thread, id: 'older', item_id: null, listing: null },
+  ] });
+  const result = await ChatRepository.listConversations('viewer');
+  expect(query.select).toHaveBeenCalledWith(expect.stringContaining('listing:items(title,photo:photos->>0)'));
+  expect(result).toMatchObject({ ok: true, data: [
+    { itemId: 'desk', itemTitle: 'Biurko dębowe', itemPhoto: 'https://example.com/desk.jpg' },
+    { itemId: null, itemTitle: 'Biurko', itemPhoto: undefined },
+  ] });
+});

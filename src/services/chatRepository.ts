@@ -7,14 +7,20 @@ import type { ListingMessage } from '../utils/threadListings';
 export const CHAT_PAGE_SIZE = 100;
 
 const LEGACY_CHAT_PREFIX = 'smieciarka_chat_v2_';
-const CONVERSATION_COLUMNS = 'id,item_id,item_title,owner_id,owner_name,requester_id,requester_name,created_at';
+const CONVERSATION_COLUMNS = 'id,item_id,item_title,owner_id,owner_name,requester_id,requester_name,created_at,listing:items(title,photo:photos->>0)';
 const MESSAGE_COLUMNS = 'id,item_id,listing_title,listing_photo,conversation_id,sender_id,sender_name,sender_provider,text,created_at';
 let subscriptionId = 0;
+
+interface ConversationListing {
+  title: string;
+  photo: string | null;
+}
 
 interface CloudConversation {
   id: string;
   item_id: string | null;
   item_title: string;
+  listing?: ConversationListing | ConversationListing[] | null;
   owner_id: string;
   owner_name: string;
   requester_id: string;
@@ -38,10 +44,13 @@ interface CloudMessage {
 export type ChatTarget = { itemId: string } | { conversationId: string };
 
 function mapConversation(row: CloudConversation): ItemConversation {
+  // PostgREST returns one object for this FK. The untyped client infers an array.
+  const listing = Array.isArray(row.listing) ? row.listing[0] : row.listing;
   return {
     id: row.id,
     itemId: row.item_id,
-    itemTitle: row.item_title,
+    itemTitle: listing?.title || row.item_title,
+    itemPhoto: listing?.photo ?? undefined,
     ownerId: row.owner_id,
     ownerName: row.owner_name,
     requesterId: row.requester_id,

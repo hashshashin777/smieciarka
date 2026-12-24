@@ -11,7 +11,7 @@ export interface ThreadListing {
 
 // The conversation fixes the subject. Only a matching attachment grants a pickup action.
 export function threadListing(
-  conversation: Pick<ItemConversation, 'itemId' | 'itemTitle'> | null,
+  conversation: Pick<ItemConversation, 'itemId' | 'itemTitle' | 'itemPhoto'> | null,
   pending: Pick<PostItem, 'id' | 'title' | 'photos'> | null,
   messages: ListingMessage[],
   older: ListingMessage | null,
@@ -26,11 +26,12 @@ export function threadListing(
       break;
     }
   }
-  const title = preview?.title || attachment?.listingTitle || conversation?.itemTitle;
+  const title = (conversation?.itemPhoto && conversation.itemTitle) ||
+    preview?.title || attachment?.listingTitle || conversation?.itemTitle;
   if (!title) return null;
   return {
     itemId, title,
-    photo: preview?.photos[0] ?? attachment?.listingPhoto,
+    photo: conversation?.itemPhoto ?? preview?.photos[0] ?? attachment?.listingPhoto,
     senderId: attachment?.senderId,
   };
 }
