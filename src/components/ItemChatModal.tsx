@@ -4,7 +4,7 @@ import {useThemeStyles} from '../hooks/useThemeStyles';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, AppState,
-  FlatList, Image,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -26,6 +26,8 @@ import { ReadMessage } from '../hooks/useInboxCounts';
 import { AccountAvatar } from './AccountAvatar';
 import { chatPeer } from '../services/chatAvatars';
 import { useChatAvatars } from '../hooks/useChatAvatars';
+import { fetchSingleItemFromCloud } from '../services/supabase';
+import { ListingThumbnail } from './ListingThumbnail';
 import { ChatInbox } from './ChatInbox';
 
 const ChatEnabled=React.createContext(true);
@@ -37,6 +39,7 @@ interface ItemChatModalProps {
   item: PostItem | null;
   conversationId: string | null;
   currentUser: UserProfile | null;
+  onOpenListing: (item: PostItem) => boolean;
 }
 
 interface ChatHeaderProps {
@@ -72,16 +75,53 @@ function ChatHeader({ title, subtitle, avatar, listing, onBack }: ChatHeaderProp
   );
 }
 
-function ListingSummary({ listing, userId }: { listing: ThreadListing; userId: string }) {
+function ListingSummary({ listing, userId, onOpenListing }: {
+  listing: ThreadListing;
+  userId: string;
+  onOpenListing: ItemChatModalProps['onOpenListing'];
+}) {
   const styles = useThemeStyles(baseStyles);
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef(0);
+  useEffect(() => () => { request.current++; }, [listing.itemId]);
+
+  async function openListing() {
+    const id = listing.itemId;
+    if (!id || opening) return;
+    const current = ++request.current;
+    setError('');
+    setOpening(true);
+    try {
+      const result = await fetchSingleItemFromCloud(id);
+      if (current !== request.current) return;
+      if (!result.ok) {
+        setError('Nie udało się pobrać oferty. Spróbuj ponownie.');
+      } else if (result.data?.id !== id || !onOpenListing(result.data)) {
+        setError('Ta oferta nie jest już dostępna.');
+      }
+    } catch {
+      if (current === request.current) setError('Sprawdź połączenie i spróbuj ponownie.');
+    } finally {
+      if (current === request.current) setOpening(false);
+    }
+  }
+
   return (
     <View style={styles.summary}>
-      <View style={styles.listingInfo}>
-        {listing.photo?.startsWith('https://') && (
-          <Image source={{ uri: listing.photo }} style={styles.thumbnail} accessible={false} />
-        )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={listing.itemId ? 'Zobacz ofertę ' + listing.title : listing.title}
+        disabled={!listing.itemId || opening}
+        onPress={openListing}
+        style={styles.listingInfo}
+      >
+        <ListingThumbnail uri={listing.photo} size={40} />
         <Text style={styles.listingTitle} numberOfLines={2}>{listing.title}</Text>
-      </View>
+        {opening ? <ActivityIndicator color="#059669" /> : listing.itemId && (
+          <MaterialCommunityIcons name="chevron-right" size={20} color="#059669" />
+        )}
+      </Pressable>
       {listing.itemId && listing.senderId && (
         <PickupAction
           id={listing.itemId}
@@ -89,11 +129,13 @@ function ListingSummary({ listing, userId }: { listing: ThreadListing; userId: s
           mine={listing.senderId === userId}
         />
       )}
+      {!!error && <Text style={styles.listingError} accessibilityRole="alert">{error}</Text>}
     </View>
   );
 }
 
 interface ThreadProps {
+  onOpenListing: ItemChatModalProps['onOpenListing'];
   fromProfile?: boolean;
   userId: string;
   item: PostItem | null;
@@ -101,7 +143,7 @@ interface ThreadProps {
   onBack: () => void;
 }
 
-function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadProps) {
+function PrivateThread({ onOpenListing, fromProfile, userId, item, initialId, onBack }: ThreadProps) {
   const styles=useThemeStyles(baseStyles);
   const globalConfig = useSettings();
   const enabled=React.useContext(ChatEnabled);
@@ -239,7 +281,7 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
         avatar={peer && (
           <AccountAvatar uri={avatars[peer.id]} name={peer.name ?? 'Sąsiad'} size={36} color="#059669" />
         )}
-        listing={listing && <ListingSummary listing={listing} userId={userId} />}
+        listing={listing && <ListingSummary onOpenListing={onOpenListing} listing={listing} userId={userId} />}
         onBack={onBack}
       />
       <FlatList
@@ -295,13 +337,14 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
   );
 }
 
-function ChatPanel({ fromProfile, item, conversationId, userId, onClose }: Omit<ItemChatModalProps, 'visible' | 'currentUser'> & { userId: string }) {
+function ChatPanel({ onOpenListing, fromProfile, item, conversationId, userId, onClose }: Omit<ItemChatModalProps, 'visible' | 'currentUser'> & { userId: string }) {
   const styles=useThemeStyles(baseStyles);
   const [selection, setSelection] = useState(conversationId);
   const canStart = Boolean(item?.userId && item.userId !== userId);
   if (selection || canStart) {
     return (
       <PrivateThread
+        onOpenListing={onOpenListing}
         fromProfile={fromProfile}
         key={selection ?? item?.id}
         userId={userId}
@@ -323,7 +366,7 @@ function ChatPanel({ fromProfile, item, conversationId, userId, onClose }: Omit<
   );
 }
 
-export function ItemChatModal({ sendEnabled=true,fromProfile, visible, onClose, item, conversationId, currentUser }: ItemChatModalProps) {
+export function ItemChatModal({ onOpenListing, sendEnabled=true,fromProfile, visible, onClose, item, conversationId, currentUser }: ItemChatModalProps) {
   const styles=useThemeStyles(baseStyles);
   if (!visible || !currentUser) return null;
   return (
@@ -331,6 +374,7 @@ export function ItemChatModal({ sendEnabled=true,fromProfile, visible, onClose, 
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView style={styles.panel} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ChatEnabled.Provider value={sendEnabled}><ChatPanel
+            onOpenListing={onOpenListing}
             fromProfile={fromProfile}
             key={currentUser.id + ':' + (conversationId ?? item?.id ?? 'inbox')}
             item={item}
@@ -356,7 +400,7 @@ const baseStyles = StyleSheet.create({
   listingBeside: { flex: 1, minWidth: 0, marginLeft: 10, paddingLeft: 14, borderLeftWidth: 1, borderColor: '#E2E8F0' },
   summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   listingInfo: { flexDirection: 'row', flexBasis: 148, flexGrow: 1, flexShrink: 1, alignItems: 'center', gap: 8 },
-  thumbnail: { width: 40, height: 40, borderRadius: 8 },
+  listingError: { width: '100%', color: '#B91C1C', fontSize: 13 },
   listingTitle: { flex: 1, color: '#0F172A', fontSize: 14, fontWeight: '700' },
   back: { padding: 6 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },

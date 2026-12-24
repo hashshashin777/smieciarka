@@ -560,7 +560,11 @@ export default function App() {
     }
   }, []);
 
-  useDeepLinks(handleOpenItemById);
+  const openSharedListing = useCallback((itemId: string) => {
+    setShowWelcome(false);
+    setPendingDeepLinkItemId(itemId);
+  }, []);
+  useDeepLinks(openSharedListing);
 
   const pendingChanges = useRef(new Set<string>());
 
@@ -789,52 +793,6 @@ export default function App() {
       cancelled = true;
     };
   }, [items, currentUser, neighborhoodSettings.expiryAlertsEnabled, adminSettings]);
-
-  useEffect(() => {
-    if (!pendingDeepLinkItemId) return;
-    const found = items.find((it) => it.id === pendingDeepLinkItemId);
-    if (found) {
-      setDetailItem(found);
-      setViewMode('list');
-      setPendingDeepLinkItemId(null);
-      return;
-    }
-
-    let isMounted = true;
-    const targetId = pendingDeepLinkItemId;
-
-    if (isSupabaseConfigured) {
-      fetchSingleItemFromCloud(targetId).then((res) => {
-        if (!isMounted) return;
-        if (res.ok && res.data) {
-          const cloudItem = res.data;
-          setItems((prev) => (prev.some((it) => it.id === cloudItem.id) ? prev : [cloudItem, ...prev]));
-          setDetailItem(cloudItem);
-          setViewMode('list');
-        } else {
-          Alert.alert(
-            'Ogłoszenie niedostępne 📦',
-            'To ogłoszenie mogło zostać usunięte przez autora lub wygasło z upływem czasu.',
-            [
-              { text: 'Zobacz ogłoszenia w okolicy', onPress: () => setViewMode('list') },
-            ]
-          );
-        }
-        setPendingDeepLinkItemId(null);
-      });
-    } else {
-      Alert.alert(
-        'Ogłoszenie niedostępne 📦',
-        'Nie znaleziono ogłoszenia o podanym identyfikatorze.',
-        [{ text: 'Wróć do listy', onPress: () => setViewMode('list') }]
-      );
-      setPendingDeepLinkItemId(null);
-    }
-
-    return () => {
-      isMounted = false;
-    };
-  }, [items, pendingDeepLinkItemId]);
 
   // Dynamiczne metatagi na Web (SEO / Social / Tytuł karty) - AUDIT-P2-04
   useEffect(() => {
@@ -1203,6 +1161,40 @@ export default function App() {
 
   const isItemVisible = (item: PostItem): boolean =>
     isItemActive(item) && !isAuthorBlocked(item.authorName) && !availability(item,config.settings,nowTimestamp).hidden;
+
+  const canOpenListing = (item: PostItem) =>
+    isItemVisible(item) && (!item.userId || !hidden.has(item.userId));
+
+  const openFetchedListing = React.useEffectEvent((item: PostItem | null, failed: boolean) => {
+    setPendingDeepLinkItemId(null);
+    if (!item || !canOpenListing(item)) {
+      const message = failed
+        ? 'Nie udało się pobrać ogłoszenia. Sprawdź połączenie i spróbuj ponownie.'
+        : 'To ogłoszenie nie jest już dostępne.';
+      if (Platform.OS === 'web') window.alert(message);
+      else Alert.alert('Wystawka', message);
+      return;
+    }
+    setItems(prev => prev.some(it => it.id === item.id)
+      ? prev.map(it => it.id === item.id ? item : it)
+      : [item, ...prev]);
+    setDetailItem(item);
+    setViewMode('list');
+  });
+
+  // A shared link can be opened before the local cache or the first page is ready.
+  useEffect(() => {
+    if (!pendingDeepLinkItemId) return;
+    let active = true;
+    void fetchSingleItemFromCloud(pendingDeepLinkItemId).then(result => {
+      if (!active) return;
+      const item = result.ok && result.data?.id === pendingDeepLinkItemId ? result.data : null;
+      openFetchedListing(item, !result.ok);
+    }).catch(() => {
+      if (active) openFetchedListing(null, true);
+    });
+    return () => { active = false; };
+  }, [pendingDeepLinkItemId]);
 
   // Filter items (status + blocked authors + type + search query + TTL + distance)
   const filteredItems = items.filter((item) => {
@@ -2707,6 +2699,7 @@ export default function App() {
         />
 
         <ItemDetailModal
+          key={detailItem?.id}
           extensionHours={adminSettings.extensionHours}
           item={detailItem}
           visible={!!detailItem}
@@ -2759,6 +2752,12 @@ export default function App() {
         <ItemChatModal sendEnabled={options.chatSend&&!paused}
           fromProfile={fromProfile}
           visible={isChatModalVisible&&options.chat}
+          onOpenListing={(item) => {
+            if (!canOpenListing(item)) return false;
+            setIsChatModalVisible(false);
+            setDetailItem(item);
+            return true;
+          }}
           onClose={() => setIsChatModalVisible(false)}
           item={chatItem}
           conversationId={chatConversationId}

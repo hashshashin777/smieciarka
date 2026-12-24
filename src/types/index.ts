@@ -191,6 +191,7 @@ export interface ItemConversation {
   id: string;
   itemId: string | null;
   itemTitle: string;
+  itemPhoto?: string;
   ownerId: string;
   ownerName: string;
   requesterId: string;
