@@ -1,11 +1,11 @@
-import { ListingShareDialog } from './ListingShareDialog';
-import { listingShareData, isMobileBrowser } from '../utils/listingShare';
+import { useItemDetail, type ItemDetailModalProps } from '../hooks/useItemDetail';
+import { listingShareData } from '../utils/listingShare';
 import { BookingPanel } from './BookingPanel';
 import {AvailabilityBadge} from './AvailabilityBadge';
 import { useSettings } from '../hooks/useGlobalSettings';
 import { listingExpiryMs } from '../utils/listingExpiry';
 import {useThemeStyles} from '../hooks/useThemeStyles';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -22,33 +22,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { PostItem, UserProfile } from '../types';
-import { StorageCache } from '../services/storageCache';
-import { useWebModalEscape } from '../hooks/useWebModalEscape';
 import { THEME, CATEGORIES, APP_FONT } from '../constants/categories';
 import { calculateDistance, formatRelativeTime, openNavigation, formatRemainingCountdown } from '../utils/helpers';
-
-interface ItemDetailModalProps {
-  item: PostItem | null;
-  visible: boolean;
-  onClose: () => void;
-  onDismissListing?: () => void;
-  userCoords?: { latitude: number; longitude: number } | null;
-  onVoteStillThere: (itemId: string) => void | Promise<void>;
-  onVoteTaken: (itemId: string) => void | Promise<void>;
-  isSaved?: boolean;
-  onToggleSave?: () => void;
-  currentUser?: UserProfile | null;
-  accountsEnabled?: boolean;
-  onProfile?: () => void;
-  onOpenChat?: () => void;
-  onReportItem?: (item: PostItem, reason: string) => void;
-  onBlockAuthor?: (authorName: string) => void;
-  onDeleteItem?: (itemId: string) => void | Promise<void>;
-  onArchiveItem?: (itemId: string) => void | Promise<void>;
-  extensionHours: number;
-  onExtendOddam?: (itemId: string) => void | Promise<void>;
-}
 
 export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   item,
@@ -72,44 +47,10 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onExtendOddam,
 }) => {
   const styles=useThemeStyles(baseStyles);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const { isOwner, nowMs, setNowMs } = useItemDetail({ item, currentUser, visible });
   const [isVoting, setIsVoting] = useState(false);
   const [failedPhotos, setFailedPhotos] = useState<Record<string, boolean>>({});
   const globalConfig = useSettings();
-  const [isOwner, setIsOwner] = useState(false);
-
-  const [showShare, setShowShare] = useState(false);
-  useWebModalEscape(visible && !showShare, onDismissListing);
-
-  useEffect(() => {
-    let isMounted = true;
-    async function checkOwnership() {
-      if (!item) {
-        if (isMounted) setIsOwner(false);
-        return;
-      }
-      if (currentUser?.id && item.userId && currentUser.id === item.userId) {
-        if (isMounted) setIsOwner(true);
-        return;
-      }
-      const guestToken = await StorageCache.getGuestItemToken(item.id);
-      if (isMounted) {
-        setIsOwner(Boolean(guestToken));
-      }
-    }
-    checkOwnership();
-    return () => {
-      isMounted = false;
-    };
-  }, [item, currentUser]);
-
-  useEffect(() => {
-    if (!visible) return;
-    const interval = setInterval(() => {
-      setNowMs(Date.now());
-    }, 30000);
-    return () => clearInterval(interval);
-  }, [visible]);
 
   if (!item) return null;
 
@@ -204,18 +145,6 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
 
   const handleShare = async () => {
     const data = listingShareData(item);
-    if (Platform.OS === 'web') {
-      if (isMobileBrowser(navigator) && navigator.share) {
-        try {
-          await navigator.share(data);
-          return;
-        } catch (error) {
-          if ((error as Error)?.name === 'AbortError') return;
-        }
-      }
-      setShowShare(true);
-      return;
-    }
     try {
       await Share.share(Platform.OS === 'ios'
         ? { title: data.title, message: data.text, url: data.url }
@@ -677,7 +606,6 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
           </View>
         </ScrollView>
       </SafeAreaView>
-      {showShare && <ListingShareDialog item={item} onClose={() => setShowShare(false)} />}
     </Modal>
   );
 };

@@ -6,6 +6,7 @@ import { PostItem } from '../types';
 interface WebLeafletMapProps {
   items: PostItem[];
   selectedItem?: PostItem | null;
+  pickup?: { approximate: boolean; onSelect: () => void; onEscape: () => void };
   onSelectItem?: (item: PostItem | null) => void;
   onOpenDetail?: (item: PostItem) => void;
   centerLat: number;
@@ -19,6 +20,7 @@ interface WebLeafletMapProps {
 export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
   items,
   selectedItem,
+  pickup,
   onSelectItem,
   onOpenDetail,
   centerLat,
@@ -30,6 +32,9 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
 }) => {
   const {clusterPins} = useSettings();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const focused = !!pickup;
+  const approximate = pickup?.approximate === true;
 
   // Serializacja danych ogłoszeń do lekkiej postaci
   const serializedItems = useMemo(() => {
@@ -60,9 +65,15 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
 
     const handleMessage = (event: MessageEvent) => {
       try {
+        if (event.source !== iframeRef.current?.contentWindow) return;
         const data = event.data;
         if (!data || typeof data !== 'object') return;
 
+        if (pickup) {
+          if (data.type === 'PICKUP') pickup.onSelect();
+          if (data.type === 'ESCAPE') pickup.onEscape();
+          return;
+        }
         if (data.type === 'SELECT_PIN' && data.id) {
           const found = items.find((it) => it.id === data.id);
           if (found && onSelectItem) {
@@ -83,7 +94,7 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
     return () => {
       window.removeEventListener('message', handleMessage);
     };
-  }, [items, onSelectItem, onOpenDetail]);
+  }, [items, onSelectItem, onOpenDetail, pickup]);
 
   // Reagowanie na zmianę wybranego miasta / współrzędnych bez przeładowywania iframe
   useEffect(() => {
@@ -105,11 +116,12 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
 
   // Dynamiczne generowanie dokumentu HTML z pełną obsługą Leaflet i kafelków OpenStreetMap
   const htmlContent = useMemo(() => {
-    const rawItemsJson = JSON.stringify(serializedItems);
-    const userCoordsJson = userCoords
+    // The detail map receives only the public center, never the listing, address or viewer GPS.
+    const rawItemsJson = focused ? '[]' : JSON.stringify(serializedItems).replace(/</g, '\\u003c');
+    const userCoordsJson = !focused && userCoords
       ? JSON.stringify({ lat: userCoords.latitude, lng: userCoords.longitude })
       : 'null';
-    const selectedIdJson = JSON.stringify(selectedItem ? selectedItem.id : null);
+    const selectedIdJson = JSON.stringify(!focused && selectedItem ? selectedItem.id : null).replace(/</g, '\\u003c');
 
     return `<!DOCTYPE html>
 <html lang="pl">
@@ -122,6 +134,9 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body, #map { width: 100%; height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     
+    .pickup-icon { border-radius:50%; background:#00694e; color:white; border:3px solid white; box-shadow:0 3px 8px #10352c42; display:grid;place-items:center; }
+    .pickup-icon:after { content:""; position:absolute; bottom:-7px; background:#00694e; width:12px; height:12px; transform:rotate(45deg); border:solid white; border-width:0 3px 3px 0; }
+    .leaflet-control-attribution { font-size:10px; }
     /* Własne ikony pinezek */
     .pin-wrapper {
       display: flex;
@@ -256,8 +271,23 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
     // Standardowe, niezawodne kafelki OpenStreetMap 2D (bez WebGL)
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap'
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'
     }).addTo(map);
+
+    if (${focused}) {
+      map.scrollWheelZoom.disable();
+      if (${approximate}) {
+        L.circle(initialCenter, {radius: 700, weight: 1.5, color:'#078460', fillOpacity:0.12, dashArray:'5 5', interactive:false}).addTo(map);
+      }
+      const symbol = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5"/></svg>';
+      const icon = L.divIcon({ className:'pickup-icon', html:symbol, iconSize:[44,44], iconAnchor:[22,48] });
+      L.marker(initialCenter,{icon, title:'Szczegóły odbioru'}).addTo(map)
+        .on('click',()=>window.parent.postMessage({type:'PICKUP'},'*'));
+      window.addEventListener('keyup', e => {
+        if(e.key==='Escape')window.parent.postMessage({type:'ESCAPE'},'*');
+      });
+      new ResizeObserver(()=>map.invalidateSize({animate:false})).observe(document.getElementById('map'));
+    }
 
     // SVG ikony pinezek
     function createPinSvg(type, isSelected) {
@@ -341,8 +371,10 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
     });
 
     }
-    drawPins();
-    map.on('zoomend',drawPins);
+    if (!${focused}) {
+      drawPins();
+      map.on('zoomend',drawPins);
+    }
 
     // Pinezka lokalizacji użytkownika GPS
     if (userPos && typeof userPos.lat === 'number' && typeof userPos.lng === 'number') {
@@ -372,14 +404,14 @@ export const WebLeafletMap: React.FC<WebLeafletMapProps> = ({
   </script>
 </body>
 </html>`;
-  }, [clusterPins, serializedItems, userCoords, centerLat, centerLng, zoom, selectedItem]);
+  }, [clusterPins, serializedItems, userCoords, centerLat, centerLng, zoom, selectedItem, focused, approximate]);
 
   return (
     <View style={[styles.container, style]}>
       {Platform.OS === 'web' ? (
         <iframe
           ref={iframeRef as any}
-          title="Interaktywna Mapa Wystawka"
+          title={focused ? 'Mapa odbioru' : 'Interaktywna Mapa Wystawka'}
           srcDoc={htmlContent}
           style={{
             width: '100%',

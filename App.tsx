@@ -413,14 +413,6 @@ export default function App() {
   const isDesktopWeb = Platform.OS === 'web' && windowWidth >= 800;
   const showNotice = (options.persistent || closedNotice !== noticeKey) && (config.platforms ? activeNotice(options,nowTimestamp) : !(Platform.OS==='web' && windowWidth >= 800) && adminSettings.bannerEnabled);
 
-  // Ekran powitalny: 5 sekund z możliwością wcześniejszego zamknięcia
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      checkAuthAfterSplash();
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, []);
-
   // Okresowy znacznik czasu do czystego sprawdzania wygaśnięcia wystawek
   useEffect(() => {
     const interval = setInterval(() => {
@@ -433,6 +425,16 @@ export default function App() {
   const [isAddModalVisible, setIsAddModalVisible] = useState(false);
   const [isAddBoardModalVisible, setIsAddBoardModalVisible] = useState(false);
   const [detailItem, setDetailItem] = useState<PostItem | null>(null);
+
+  // Ekran powitalny: 5 sekund z możliwością wcześniejszego zamknięcia
+  useEffect(() => {
+    if (!showWelcome || detailItem) return;
+    const timer = setTimeout(() => {
+      checkAuthAfterSplash();
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [showWelcome, detailItem]);
+
   const openFromList=(item:PostItem)=>{fromList.current=item;setDetailItem(item)};
   const leaveDetail=()=>{
     const returning=detailItem && fromList.current===detailItem;
