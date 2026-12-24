@@ -211,6 +211,7 @@
   z-index: -1;
 }
 .wf-item .identity {
+  width: 100%;
   isolation: isolate;
 }
 .wf-item .no-photo {
