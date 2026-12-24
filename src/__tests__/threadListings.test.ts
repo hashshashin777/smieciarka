@@ -1,21 +1,27 @@
-import { threadListings } from '../utils/threadListings';
+import { threadListing } from '../utils/threadListings';
 
-const first = { id: '1', itemId: 'chair', listingTitle: 'Krzesło', senderId: 'a' };
-const second = { id: '2', itemId: 'table', listingTitle: 'Stół', senderId: 'b' };
+const thread = { itemId: 'chair', itemTitle: 'Krzesło' };
+const chair = { itemId: 'chair', listingTitle: 'Krzesło', senderId: 'a' };
+const table = { itemId: 'table', listingTitle: 'Stół', senderId: 'b' };
 
-test('the latest distinct listing leads and retains the sender for the pickup action', () => {
-  const newer = { ...first, id: '3', listingTitle: 'Krzesło po renowacji' };
-  const reply = { id: '4', itemId: null, senderId: 'b' };
-  const listings = threadListings([first, second, newer, reply], null);
-  expect(listings.map(l => [l.itemId, l.title, l.senderId])).toEqual([
-    ['chair', 'Krzesło po renowacji', 'a'],
-    ['table', 'Stół', 'b'],
-  ]);
-  expect(threadListings([reply], null)).toEqual([]);
+test('only the matching listing can supply the header and pickup action', () => {
+  const reply = { itemId: null, senderId: 'b' };
+  const newer = { ...chair, listingTitle: 'Krzesło po renowacji' };
+  expect(threadListing(thread, null, [chair, newer, table, reply], null)).toEqual({
+    itemId: 'chair', title: 'Krzesło po renowacji', senderId: 'a',
+  });
+  expect(threadListing(thread, null, [table], table)).toEqual({ itemId: 'chair', title: 'Krzesło' });
 });
 
-test('removed listings keep a title and no actionable item ID', () => {
-  const [listing] = threadListings([{ ...first, itemId: null }], null);
-  expect(listing.title).toBe('Krzesło');
-  expect(listing.itemId).toBeNull();
+test('a new question previews its own item, then keeps its pickup action', () => {
+  const item = { id: 'chair', title: 'Krzesło', photos: ['photo'] };
+  expect(threadListing(null, item, [], null)?.photo).toBe('photo');
+  expect(threadListing(null, item, [chair], null)?.senderId).toBe('a');
+  expect(threadListing(thread, null, [], chair)?.senderId).toBe('a');
+});
+
+test('removed items retain a title without an actionable item ID', () => {
+  expect(threadListing({ ...thread, itemId: null }, null, [], null))
+    .toEqual({ itemId: null, title: 'Krzesło' });
+  expect(threadListing(null, null, [], null)).toBeNull();
 });

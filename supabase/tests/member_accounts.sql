@@ -3,7 +3,7 @@ do $test$
 declare
  a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); c uuid:=gen_random_uuid();
  sid uuid:=gen_random_uuid();
- m public.item_messages; thread uuid;
+ m public.item_messages; thread uuid; reverse_thread uuid;
 begin
  insert into auth.users(id,created_at,is_anonymous) values(a,now(),false),(b,now(),false),(c,now(),false);
  insert into auth.sessions(id,user_id,created_at) values(sid,c,now());
@@ -23,9 +23,10 @@ begin
  assert m.listing_title='Fotel' and m.listing_photo='https://example.org/a.jpg' and m.conversation_id=thread;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a,'is_anonymous',false)::text,true);
  m:=public.send_member_message(gen_random_uuid()::text,'W drugą stronę',b::text,null,true,b);
- assert m.conversation_id=thread;
+ reverse_thread:=m.conversation_id;
+ assert reverse_thread<>thread;
  m:=public.send_private_item_message(gen_random_uuid()::text,'Stara wersja',b::text,null);
- assert m.conversation_id=thread and m.listing_title='Stół';
+ assert m.conversation_id=reverse_thread and m.listing_title='Stół';
  m:=public.send_private_item_message(gen_random_uuid()::text,'Odpowiedź',null,thread);
  assert m.conversation_id=thread and m.listing_title is null;
  update public.items set status='taken' where id=a::text;
@@ -61,7 +62,8 @@ begin
  exception when insufficient_privilege then null;end;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a,'is_anonymous',false)::text,true);
  delete from public.member_blocks where target=b;
- assert (select count(*) from public.item_messages where conversation_id=thread)=5;
+ assert (select count(*) from public.item_messages where conversation_id=thread)=3;
+ assert (select count(*) from public.item_messages where conversation_id=reverse_thread)=2;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',c,'session_id',sid,'is_anonymous',false)::text,true);
  assert not exists(select from public.item_messages where conversation_id=thread);
  begin

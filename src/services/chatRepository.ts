@@ -13,7 +13,7 @@ let subscriptionId = 0;
 
 interface CloudConversation {
   id: string;
-  item_id: string;
+  item_id: string | null;
   item_title: string;
   owner_id: string;
   owner_name: string;
@@ -26,7 +26,7 @@ interface CloudMessage {
   listing_title?: string;
   listing_photo?: string;
   id: string;
-  item_id: string;
+  item_id: string | null;
   conversation_id: string;
   sender_id: string;
   sender_name: string;
@@ -80,12 +80,7 @@ export const ChatRepository = {
     const client = await chatClient(userId);
     if (!client.ok) return client;
     const query = client.data.from('item_conversations').select(CONVERSATION_COLUMNS);
-    if (itemId) {
-      const links = await client.data.from('item_messages').select('conversation_id').eq('item_id', itemId);
-      if (links.error) return fail('NETWORK', 'Nie udało się pobrać rozmów.', links.error);
-      if (!links.data.length) return ok([]);
-      query.in('id', [...new Set(links.data.map(row => row.conversation_id))]);
-    }
+    if (itemId) query.eq('item_id', itemId);
     const { data, error } = await query.order('created_at', { ascending: false });
     if (error) return fail('NETWORK', 'Nie udało się wczytać rozmów.', error);
     return ok((data ?? []).map(mapConversation));
@@ -104,8 +99,7 @@ export const ChatRepository = {
     } else {
       if (!ownerId) return fail('VALIDATION', 'To ogłoszenie nie obsługuje prywatnego czatu.');
       if (!/^[a-f0-9-]{36}$/i.test(ownerId)) return fail('VALIDATION', 'Brak konta autora.');
-      query.or('and(owner_id.eq.' + ownerId + ',requester_id.eq.' + userId +
-        '),and(owner_id.eq.' + userId + ',requester_id.eq.' + ownerId + ')');
+      query.eq('item_id', target.itemId).eq('owner_id', ownerId).eq('requester_id', userId);
     }
     const { data, error } = await query.maybeSingle();
     if (error) return fail('NETWORK', 'Nie udało się wczytać rozmowy.', error);
@@ -127,22 +121,23 @@ export const ChatRepository = {
   },
 
   // A listing may have been attached long before the most recent page of text.
-  async fetchListingHistory(userId: string, conversationId: string): Promise<ListingMessage[]> {
+  async fetchListingSnapshot(userId: string, conversationId: string): Promise<ListingMessage | null> {
     const client = await chatClient(userId);
-    if (!client.ok) return [];
-    const { data, error } = await client.data
+    if (!client.ok) return null;
+    const { data: row, error } = await client.data
       .from('item_messages')
-      .select('id,item_id,sender_id,listing_title,listing_photo')
+      .select('item_id,sender_id,listing_title,listing_photo')
       .eq('conversation_id', conversationId)
       .not('listing_title', 'is', null)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
-      .limit(CHAT_PAGE_SIZE);
-    if (error) return [];
-    return (data ?? []).reverse().map(row => ({
-      id: row.id, itemId: row.item_id, senderId: row.sender_id,
+      .limit(1)
+      .maybeSingle();
+    if (error || !row) return null;
+    return {
+      itemId: row.item_id, senderId: row.sender_id,
       listingTitle: row.listing_title, listingPhoto: row.listing_photo,
-    }));
+    };
   },
 
   async sendMessage(

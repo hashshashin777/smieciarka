@@ -62,16 +62,18 @@ export function ChatInbox({ userId, itemId, onSelect }: ChatInboxProps) {
         const peer = chatPeer(conversation, userId);
         if (!peer) return null;
         const { id, name } = peer;
+        const subject = conversation.itemTitle || 'Prywatna rozmowa';
         return (
           <Pressable
             onPress={() => onSelect(conversation)}
             accessibilityRole="button"
-            accessibilityLabel={`Rozmowa z ${name}`}
+            accessibilityLabel={`Rozmowa z ${name}, ${subject}`}
             style={styles.row}
           >
             <AccountAvatar uri={avatars[id]} name={name} size={36} color="#059669" />
             <View style={styles.description}>
               <Text style={styles.title} numberOfLines={1}>{name}</Text>
+              <Text style={styles.subject} numberOfLines={1}>{subject}</Text>
             </View>
             <Text style={styles.time}>{formatRelativeTime(conversation.createdAt)}</Text>
             <MaterialCommunityIcons name="chevron-right" size={20} color="#64748B" />
@@ -97,7 +99,7 @@ const baseStyles = StyleSheet.create({
   },
   description: { flex: 1 },
   title: { color: '#0F172A', fontSize: 15, fontWeight: '700' },
-  name: { color: '#475569', marginTop: 3 },
+  subject: { color: '#475569', marginTop: 3, fontSize: 13 },
   time: { color: '#64748B', fontSize: 12 },
   state: { padding: 20, color: '#475569', textAlign: 'center' },
 });

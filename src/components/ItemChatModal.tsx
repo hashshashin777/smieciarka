@@ -20,7 +20,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Crypto from 'expo-crypto';
 import { ItemConversation, ItemMessage, PostItem, UserProfile } from '../types';
 import { CHAT_PAGE_SIZE, ChatRepository, ChatTarget } from '../services/chatRepository';
-import { threadListings, type ListingMessage, type ThreadListing } from '../utils/threadListings';
+import { threadListing, type ListingMessage, type ThreadListing } from '../utils/threadListings';
 import { PickupAction } from './PickupAction';
 import { ReadMessage } from '../hooks/useInboxCounts';
 import { AccountAvatar } from './AccountAvatar';
@@ -72,11 +72,8 @@ function ChatHeader({ title, subtitle, avatar, listing, onBack }: ChatHeaderProp
   );
 }
 
-function ListingSummary({ listings, userId }: { listings: ThreadListing[]; userId: string }) {
+function ListingSummary({ listing, userId }: { listing: ThreadListing; userId: string }) {
   const styles = useThemeStyles(baseStyles);
-  const [selected, setSelected] = useState<string>();
-  const index = Math.max(0, listings.findIndex(entry => entry.key === selected));
-  const listing = listings[index];
   return (
     <View style={styles.summary}>
       <View style={styles.listingInfo}>
@@ -84,21 +81,9 @@ function ListingSummary({ listings, userId }: { listings: ThreadListing[]; userI
           <Image source={{ uri: listing.photo }} style={styles.thumbnail} accessible={false} />
         )}
         <Text style={styles.listingTitle} numberOfLines={2}>{listing.title}</Text>
-        {listings.length > 1 && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Następne ogłoszenie. Teraz ${index + 1} z ${listings.length}`}
-            style={styles.switchListing}
-            onPress={() => setSelected(listings[(index + 1) % listings.length].key)}
-          >
-            <Text style={styles.position}>{index + 1}/{listings.length}</Text>
-            <MaterialCommunityIcons name="chevron-right" size={18} color="#059669" />
-          </Pressable>
-        )}
       </View>
       {listing.itemId && listing.senderId && (
         <PickupAction
-          key={listing.key}
           id={listing.itemId}
           sender={listing.senderId}
           mine={listing.senderId === userId}
@@ -123,7 +108,7 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
   const [activeId, setActiveId] = useState<string | null>(null);
   const [conversation, setConversation] = useState<ItemConversation | null>(null);
   const [messages, setMessages] = useState<ItemMessage[]>([]);
-  const [history, setHistory] = useState<ListingMessage[]>([]);
+  const [olderListing, setOlderListing] = useState<ListingMessage | null>(null);
   const [attach, setAttach] = useState(Boolean(item && !fromProfile));
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
@@ -192,15 +177,15 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
     };
   }, [activeId, userId]);
 
-  const fullPage = messages.length >= CHAT_PAGE_SIZE;
+  const needSnapshot = messages.length >= CHAT_PAGE_SIZE && !messages.some(message => message.listingTitle);
   useEffect(() => {
-    if (!activeId || !fullPage) return;
+    if (!activeId || !needSnapshot) return;
     let active = true;
-    void ChatRepository.fetchListingHistory(userId, activeId).then(rows => {
-      if (active) setHistory(rows);
+    void ChatRepository.fetchListingSnapshot(userId, activeId).then(snapshot => {
+      if (active) setOlderListing(snapshot);
     });
     return () => { active = false; };
-  }, [activeId, fullPage, userId]);
+  }, [activeId, needSnapshot, userId]);
 
   async function send() {
     if(!enabled)return;
@@ -241,9 +226,9 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
   const peer = conversation ? chatPeer(conversation, userId)
     : ownerId && !loading && !loadError ? { id: ownerId, name: item?.authorName } : null;
   const avatars = useChatAvatars(userId, peer ? [peer.id] : [], !conversation && !activeId);
-  const listings = React.useMemo(
-    () => threadListings(fullPage ? [...history, ...messages] : messages, attach ? item : null),
-    [fullPage, history, messages, attach, item],
+  const listing = React.useMemo(
+    () => threadListing(conversation, fromProfile ? null : item, messages, olderListing),
+    [conversation, fromProfile, item, messages, olderListing],
   );
   const canSend = enabled && !loading && !loadError && !sending;
 
@@ -254,7 +239,7 @@ function PrivateThread({ fromProfile, userId, item, initialId, onBack }: ThreadP
         avatar={peer && (
           <AccountAvatar uri={avatars[peer.id]} name={peer.name ?? 'Sąsiad'} size={36} color="#059669" />
         )}
-        listing={listings.length ? <ListingSummary listings={listings} userId={userId} /> : null}
+        listing={listing && <ListingSummary listing={listing} userId={userId} />}
         onBack={onBack}
       />
       <FlatList
@@ -373,8 +358,6 @@ const baseStyles = StyleSheet.create({
   listingInfo: { flexDirection: 'row', flexBasis: 148, flexGrow: 1, flexShrink: 1, alignItems: 'center', gap: 8 },
   thumbnail: { width: 40, height: 40, borderRadius: 8 },
   listingTitle: { flex: 1, color: '#0F172A', fontSize: 14, fontWeight: '700' },
-  switchListing: { flexDirection: 'row', alignItems: 'center', minHeight: 44, minWidth: 44 },
-  position: { color: '#047857', fontSize: 13, fontWeight: '600' },
   back: { padding: 6 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   heading: { flexShrink: 1, color: '#0F172A', fontSize: 18, fontWeight: '700' },

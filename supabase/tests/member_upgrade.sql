@@ -19,5 +19,6 @@ begin
  assert (select count(*)=2 from public.item_messages,upgrade_pair where user_id in (a,b));
  raise notice 'Upgrade OK';
 end $test$;
+\ir ../migrations/20261224080000_chat_per_listing.sql
 \ir member_accounts.sql
 rollback;
