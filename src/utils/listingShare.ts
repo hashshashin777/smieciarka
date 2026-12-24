@@ -1,7 +1,9 @@
 import type { PostItem } from '../types';
 
 export function listingUrl(id: string) {
-  return 'https://wystawka-app.vercel.app/?item=' + encodeURIComponent(id);
+  const host = typeof window !== 'undefined' && window.location?.hostname === 'wystawka-test.vercel.app'
+    ? 'wystawka-test.vercel.app' : 'wystawka-app.vercel.app';
+  return 'https://' + host + '/?item=' + encodeURIComponent(id);
 }
 
 export function listingShareData(item: Pick<PostItem, 'title' | 'id'>) {
