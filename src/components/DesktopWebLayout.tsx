@@ -4,6 +4,7 @@ import {desktopBanner, insertAdAfter} from '../utils/adRules';
 import {AvailabilityBadge} from './AvailabilityBadge';
 import {allowedView,type Options} from '../utils/platformSettings';
 import { mapListings, type GlobalSettings } from '../utils/globalSettings';
+import { listingTabs } from '../utils/listingFilters';
 import { ListingsMenu } from './ListingsMenu';
 import { AccountAvatar } from './AccountAvatar';
 import {useThemeStyles} from '../hooks/useThemeStyles';
@@ -236,17 +237,8 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
     }).length;
   }, [items, userCoords, neighborhoodSettings]);
 
-  // Filtered items based on tab, category, search
-  const displayedItems = useMemo(() => {
+  const tabs = useMemo(() => {
     let result = [...items];
-
-    if (activeTab === 'wystawka') {
-      result = result.filter((i) => i.type === 'wystawka');
-    } else if (activeTab === 'oddam') {
-      result = result.filter((i) => i.type === 'oddam');
-    } else if (activeTab === 'saved') {
-      result = result.filter((i) => savedItemIds.includes(i.id));
-    }
 
     if (filterCategory) {
       result = result.filter((i) => i.category === filterCategory);
@@ -294,8 +286,14 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
       });
     }
 
-    return result;
-  }, [items, activeTab, filterCategory, searchQuery, savedItemIds, userCoords, neighborhoodSettings]);
+    return listingTabs(result);
+  }, [items, filterCategory, searchQuery, userCoords, neighborhoodSettings]);
+
+  const displayedItems = useMemo(() => {
+    if (activeTab === 'saved') return tabs.all.filter((i) => savedItemIds.includes(i.id));
+    if (activeTab === 'oddam' || activeTab === 'wystawka') return tabs[activeTab];
+    return tabs.all;
+  }, [tabs, activeTab, savedItemIds]);
 
   // Filtered board posts for board or saved tabs
   const displayedBoardPosts = useMemo(() => {
@@ -1019,7 +1017,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 onPress={() => handleTabChange('all')}
                 activeOpacity={0.8}
                 accessibilityRole="button"
-                accessibilityLabel={`Wszystkie ogłoszenia (${items.length})`}
+                accessibilityLabel={`Wszystkie ogłoszenia (${tabs.all.length})`}
               >
                 <MaterialCommunityIcons
                   name="format-list-bulleted"
@@ -1036,7 +1034,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 </Text>
                 <View style={[styles.tabCountPill, activeTab === 'all' && styles.tabCountPillActive]}>
                   <Text style={[styles.tabCountText, activeTab === 'all' && styles.tabCountTextActive]}>
-                    {items.length}
+                    {tabs.all.length}
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -1060,7 +1058,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 </Text>
                 <View style={[styles.tabCountPill, activeTab === 'wystawka' && styles.tabCountPillActive]}>
                   <Text style={[styles.tabCountText, activeTab === 'wystawka' && styles.tabCountTextActive]}>
-                    {items.filter((i) => i.type === 'wystawka').length}
+                    {tabs.wystawka.length}
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -1084,7 +1082,7 @@ export const DesktopWebLayout: React.FC<DesktopWebLayoutProps> = ({
                 </Text>
                 <View style={[styles.tabCountPill, activeTab === 'oddam' && styles.tabCountPillActive]}>
                   <Text style={[styles.tabCountText, activeTab === 'oddam' && styles.tabCountTextActive]}>
-                    {items.filter((i) => i.type === 'oddam').length}
+                    {tabs.oddam.length}
                   </Text>
                 </View>
               </TouchableOpacity>

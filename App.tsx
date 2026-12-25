@@ -89,6 +89,7 @@ import { AdminPanelModal } from './src/components/AdminPanelModal';
 import { CityOption } from './src/constants/cities';
 import { BannerSlotId } from './src/constants/banners';
 import { calculateDistance } from './src/utils/helpers';
+import { mobileListingTabs } from './src/utils/listingFilters';
 import { AuthService } from './src/services/authService';
 import { ChatRepository } from './src/services/chatRepository';
 import { BoardRepository, CloudBoardRow, mergeBoardDeadline, mapCloudRowToBoardPost } from './src/services/boardRepository';
@@ -288,7 +289,6 @@ export default function App() {
   const [chatConversationId, setChatConversationId] = useState<string | null>(null);
 
   const config = useGlobalSettings(currentUser?.id);
-  const maxDistanceKm = chosenDistance ?? config.settings.searchKm;
   const cloudRadar=useRadarAccount(currentUser?.id,isNeighborhoodModalVisible);
   const storedArea: NeighborhoodSettings=currentUser ? cloudRadar.current?.area??{radiusKm:2,alertsEnabled:false} : guestArea;
   const neighborhoodSettings = React.useMemo(() => ({
@@ -1198,27 +1198,17 @@ export default function App() {
     return () => { active = false; };
   }, [pendingDeepLinkItemId]);
 
-  // Filter items (status + blocked authors + type + search query + TTL + distance)
-  const filteredItems = items.filter((item) => {
-    if (!isItemVisible(item)) return false;
-    if (filterType !== 'all' && item.type !== filterType) return false;
-
-    if (maxDistanceKm > 0 && userCoords) {
-      const dist = calculateDistance(userCoords.latitude, userCoords.longitude, item.location.latitude, item.location.longitude).value;
-      if (dist > maxDistanceKm) return false;
-    }
-
-    if (searchQuery.trim().length > 0) {
-      const q = searchQuery.toLowerCase().trim();
-      const matchTitle = item.title.toLowerCase().includes(q);
-      const matchDesc = item.description?.toLowerCase().includes(q);
-      const matchCategory = item.category.toLowerCase().includes(q);
-      const matchAddress = item.location.address?.toLowerCase().includes(q);
-      return matchTitle || matchDesc || matchCategory || matchAddress;
-    }
-
-    return true;
+  const visibleItems = items.filter(isItemVisible);
+  // Start the list at "Wszystkie km". The map retains its configured initial radius.
+  const maxDistanceKm = chosenDistance ?? (viewMode === 'map' ? config.settings.searchKm : 0);
+  const { tabs, outside } = mobileListingTabs(visibleItems, {
+    query: searchQuery,
+    coords: userCoords,
+    maxDistanceKm,
   });
+  const filteredItems = tabs[filterType];
+  const outsideCount = outside[filterType];
+  const hasQuery = searchQuery.trim().length > 0;
 
   // Sort list view items by distance or date
   const sortedItems = [...filteredItems].sort((a, b) => {
@@ -1230,8 +1220,7 @@ export default function App() {
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   });
 
-  const itemsInRadiusCount = items.filter((item) => {
-    if (!isItemVisible(item)) return false;
+  const itemsInRadiusCount = visibleItems.filter((item) => {
     if (!userCoords) return true;
     const dist = calculateDistance(
       userCoords.latitude,
@@ -1242,11 +1231,7 @@ export default function App() {
     return isDistanceInNeighborhood(dist, neighborhoodSettings);
   }).length;
 
-  const wystawkaCount = items.filter((i) => isItemVisible(i) && i.type === 'wystawka').length;
-  const oddamCount = items.filter((i) => isItemVisible(i) && i.type === 'oddam').length;
-
-  const dashboardItems = [...items]
-    .filter((i) => isItemVisible(i))
+  const dashboardItems = [...visibleItems]
     .sort((a, b) => {
       if (!userCoords) return 0;
       const distA = calculateDistance(
@@ -1984,7 +1969,7 @@ export default function App() {
                     {visible && neighborhoodSettings.alertsEnabled && <RadarResults rows={rankedOffers} account={currentUser?.id}
                       open={id=>{close();handleOpenItemById(id)}}/>}
                     {visible && config.settings.radarHistory>0 && <RadarHistory key={historyKey} storageKey={historyKey}
-                      version={historyVersion} limit={config.settings.radarHistory} items={items.filter(isItemVisible)}
+                      version={historyVersion} limit={config.settings.radarHistory} items={visibleItems}
                       onOpen={item=>{close();setDetailItem(item)}}/>}
                     {dueItems.map(item=><TouchableOpacity key={'confirm-'+item.id} accessibilityRole="button" style={styles.notifCard} onPress={()=>{close();setDetailItem(item)}}>
                       <Text style={styles.notifCardTitle}>Czy „{item.title}” nadal stoi?</Text>
@@ -2140,7 +2125,7 @@ export default function App() {
         {isDesktopWeb ? (
           <DesktopWebLayout options={options}
             onOpenConfig={config.editable ? () => currentUser?.role==='admin'?setIsAdminModalVisible(true):showConfig(true) : undefined}
-            items={items.filter(isItemVisible)}
+            items={visibleItems}
             boardPosts={boardPosts.filter((p) => !isAuthorBlocked(p.authorName))}
             savedItemIds={savedItemIds}
             savedBoardPostIds={savedBoardPostIds}
@@ -2216,8 +2201,8 @@ export default function App() {
             filterType={filterType}
             onSelectFilter={setFilterType}
             viewMode={viewMode}
-            wystawkaCount={wystawkaCount}
-            oddamCount={oddamCount}
+            wystawkaCount={tabs.wystawka.length}
+            oddamCount={tabs.oddam.length}
             searchQuery={searchQuery}
             onSearchChange={handleSearchChange}
             onGoBackToHome={() => setViewMode('home')}
@@ -2246,8 +2231,8 @@ export default function App() {
               onAddNew={() => paused?Alert.alert('Dodawanie ogłoszeń jest wstrzymane'):setIsAddModalVisible(true)}
               onOpenDetail={(item) => setDetailItem(item)}
               savedCount={savedItemIds.length + savedBoardPostIds.length}
-              wystawkaCount={wystawkaCount}
-              oddamCount={oddamCount}
+              wystawkaCount={tabs.wystawka.length}
+              oddamCount={tabs.oddam.length}
               recentItems={dashboardItems}
               usersCount={registeredCount ?? 0}
               ecoStats={ecoStats}
@@ -2408,6 +2393,8 @@ export default function App() {
                       ].map((distOpt) => (
                         <TouchableOpacity
                           key={distOpt.val}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: maxDistanceKm === distOpt.val }}
                           style={[
                             styles.filterPill,
                             maxDistanceKm === distOpt.val && styles.filterPillActive,
@@ -2446,33 +2433,43 @@ export default function App() {
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
                   <MaterialCommunityIcons 
-                    name={searchQuery ? 'file-search-outline' : 'emoticon-sad-outline'} 
+                    name={hasQuery ? 'file-search-outline' : 'emoticon-sad-outline'}
                     size={48} 
                     color="#94A3B8" 
                   />
                   <Text style={styles.emptyTitle}>
-                    {searchQuery 
-                      ? `Brak wyników dla „${searchQuery}”`
-                      : 'Brak ogłoszeń w tej kategorii'}
+                    {outsideCount > 0
+                      ? `Brak ogłoszeń do ${maxDistanceKm} km`
+                      : hasQuery
+                        ? `Brak wyników dla „${searchQuery}”`
+                        : 'Brak ogłoszeń w tej kategorii'}
                   </Text>
                   <Text style={styles.emptySub}>
-                    {searchQuery
-                      ? 'Spróbuj wpisać inną frazę lub wyczyść pasek wyszukiwania.'
-                      : 'Bądź pierwszy i dodaj znalezisko z ulicy!'}
+                    {outsideCount > 0
+                      ? 'Zwiększ zasięg, aby zobaczyć pasujące ogłoszenia.'
+                      : hasQuery
+                        ? 'Spróbuj wpisać inną frazę lub wyczyść pasek wyszukiwania.'
+                        : 'Wybierz inną kategorię lub dodaj ogłoszenie.'}
                   </Text>
-                  {searchQuery ? (
+                  {outsideCount > 0 || hasQuery ? (
                     <TouchableOpacity
-                      onPress={() => setSearchQuery('')}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        if (outsideCount > 0) setMaxDistanceKm(0);
+                        else setSearchQuery('');
+                      }}
                       style={{
                         marginTop: 12,
                         backgroundColor: '#F1F5F9',
+                        minHeight: 44,
+                        justifyContent: 'center',
                         paddingVertical: 8,
                         paddingHorizontal: 16,
                         borderRadius: 12,
                       }}
                     >
                       <Text style={{ fontSize: 13, fontWeight: '700', color: THEME.text }}>
-                        Wyczyść wyszukiwanie
+                        {outsideCount > 0 ? `Pokaż dalsze oferty (${outsideCount})` : 'Wyczyść wyszukiwanie'}
                       </Text>
                     </TouchableOpacity>
                   ) : null}
@@ -2743,7 +2740,7 @@ export default function App() {
           selectedCity={selectedCity}
           onSelectCity={handleSelectCity}
           gpsCityName={gpsCityName}
-          items={items.filter(isItemVisible)}
+          items={visibleItems}
         />
 
         {/* Modal Logowania / Rejestracji */}
@@ -3216,6 +3213,7 @@ const baseStyles = StyleSheet.create({
     borderColor: 'rgba(209, 250, 229, 0.9)',
   },
   emptyTitle: {
+    textAlign: 'center',
     fontSize: 16,
     fontWeight: '700',
     color: THEME.text,
