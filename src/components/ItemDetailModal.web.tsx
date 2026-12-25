@@ -134,7 +134,11 @@ function OfferCard(props: ItemDetailModalProps & { item: PostItem }) {
           if (e.target === e.currentTarget) dismiss();
         }}
       >
-        <article className={'wf-item' + (mapOpen ? ' map-open' : '')} aria-labelledby="wf-listing-title">
+        <article
+          className={'wf-item' + (mapOpen ? ' map-open' : '')}
+          aria-labelledby="wf-listing-title"
+          tabIndex={0}
+        >
           <div className="map" role="group" aria-label="Lokalizacja przedmiotu" inert={photosOpen}>
             {validPoint ? (
               <>
@@ -161,10 +165,14 @@ function OfferCard(props: ItemDetailModalProps & { item: PostItem }) {
                 >
                   <Feather color="currentColor" name={mapOpen ? 'minimize-2' : 'maximize-2'} size={18} />
                 </button>
-                <span className="map-label">
-                  <Feather color="currentColor" name="crosshair" size={16} />
-                  {position}
-                </span>
+                <button
+                  className="map-label route"
+                  type="button"
+                  onClick={() => void openNavigation(latitude, longitude, item.title)}
+                >
+                  <Feather color="currentColor" name="navigation" size={16} />
+                  {isExact ? 'Nawiguj do celu' : 'Nawiguj w okolice odbioru'}
+                </button>
               </>
             ) : (
               <span className="map-label">Lokalizacja niedostępna</span>
@@ -236,16 +244,6 @@ function OfferCard(props: ItemDetailModalProps & { item: PostItem }) {
                         Ważność do{' '}
                         {deadline.toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' })}
                       </p>
-                    )}
-                    {validPoint && (
-                      <button
-                        className="route"
-                        type="button"
-                        onClick={() => void openNavigation(latitude, longitude, item.title)}
-                      >
-                        <Feather color="currentColor" name="navigation" size={15} />
-                        {isExact ? 'Nawiguj do celu' : 'Nawiguj w okolice odbioru'}
-                      </button>
                     )}
                   </>
                 )}

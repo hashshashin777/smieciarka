@@ -40,9 +40,14 @@
   display: grid;
   grid-template-columns: 37% minmax(0, 1fr);
   width: min(100%, 960px);
-  max-height: calc(100dvh - 36px);
+  --card-height: calc(100dvh - 36px);
+  max-height: var(--card-height);
   min-height: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--green) var(--soft);
   border-radius: 20px;
   isolation: isolate;
   background: var(--paper);
@@ -79,6 +84,7 @@
 .wf-item :is(.circle, .step, .map-button, .thumb, .write, .free) {
   flex-shrink: 0;
 }
+.wf-item:focus-visible,
 .wf-item button:focus-visible,
 .wf-item summary:focus-visible {
   outline: 3px solid #35bba3;
@@ -105,6 +111,17 @@
   background: #e8e8df;
   color: #123e31;
   isolation: isolate;
+}
+/* The card scrolls as a whole. Only the map stays pinned beside the details. */
+@media (width > 690px) {
+  .wf-item:not(.map-open) .map {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100%;
+    max-height: var(--card-height);
+    contain: size;
+  }
 }
 .wf-item .map-button {
   position: absolute;
@@ -137,7 +154,18 @@
   font-weight: 600;
   box-shadow: 0 2px 9px #0d291d19;
   border-radius: 10px;
-  pointer-events: none;
+}
+.wf-item .route {
+  min-height: 44px;
+  padding-inline: 16px;
+  background: #00674f;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  box-shadow: 0 0 0 2px #fff, 0 3px 12px #0d291d42;
+}
+.wf-item .route:hover {
+  background: #00503e;
 }
 .wf-item.map-open .map {
   position: fixed;
@@ -151,13 +179,10 @@
   color: white;
 }
 .wf-item .info {
+  grid-column: 2;
   min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   background: var(--paper);
   box-shadow: -5px 0 15px #213c331c;
-  scrollbar-width: thin;
 }
 .wf-item .hero {
   position: relative;
@@ -285,8 +310,7 @@
   text-shadow: 0 1px 4px #0b2a1e99;
 }
 .wf-item .place:not(:disabled):hover,
-.wf-item .person:not(:disabled):hover strong,
-.wf-item .route:hover {
+.wf-item .person:not(:disabled):hover strong {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -410,13 +434,6 @@
 }
 .wf-item .pickup span {
   gap: 5px;
-}
-.wf-item .route {
-  margin-top: 8px;
-  color: var(--green);
-  font-weight: 600;
-  font-size: 13px;
-  min-height: 30px;
 }
 .wf-item .contact {
   padding-top: 15px;
@@ -584,9 +601,7 @@
     display: flex;
     flex-direction: column;
     max-width: 510px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    max-height: calc(100dvh - 20px);
+    --card-height: calc(100dvh - 20px);
     border-radius: 16px;
   }
   .wf-item .info,
@@ -616,7 +631,7 @@
   }
   .wf-item .map {
     order: 5;
-    height: 157px;
+    height: 176px;
     flex-shrink: 0;
     margin: 0 16px;
     border-radius: 11px;
@@ -637,11 +652,9 @@
     margin: 0 16px 10px;
   }
   .wf-item .map-label {
-    bottom: 23px;
-    left: 8px;
-    transform: none;
-    font-size: 11px;
-    padding: 5px 7px;
+    bottom: 22px;
+    font-size: 12px;
+    padding: 6px 12px;
     gap: 4px;
   }
   .wf-item .map-button {
