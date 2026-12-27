@@ -39,3 +39,7 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Wystawka · shared handover for SOL and CODEX
+
+When working on the shared Windows computer, use the existing registry under `$HOME/WYSTAWKA HANDOVER 2.0` if present. Before editing, read `JAK_PRACOWAC.md` and run `& "$HOME/WYSTAWKA HANDOVER 2.0/Rejestr.ps1" Status`. Check the latest entry, repository, branch, pending work and the owner's actual scope. Use your own identity (SOL or CODEX) and session. Never silently replace another active session. Follow the local handover procedure for Start, Checkpoint and Release, including an explicit next step, test results and deployment state. Keep secrets and personal data out of the register. If the registry is absent, do not create an independent copy.
