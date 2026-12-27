@@ -1,13 +1,37 @@
+const channel = 'chat';
+const windows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+
 self.addEventListener('push', event => {
-  event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
-    if (windows.some(client => client.visibilityState === 'visible')) return;
-    await self.registration.showNotification('Nowa prywatna wiadomość', {
-      body:'Otwórz Wystawkę, aby przeczytać wiadomość.', tag:'wystawka-chat'
-    });
-  })());
+  // WebKit requires a visible notification even with the app in the foreground.
+  const alert = self.registration.showNotification('Nowa prywatna wiadomość', {
+    body: 'Otwórz Wystawkę, aby przeczytać wiadomość.',
+    tag: 'wystawka-chat',
+    renotify: true,
+    icon: '/pwa-192.png',
+  });
+  const refresh = windows().then(clients => {
+    for (const client of clients) {
+      client.postMessage({ type: 'wystawka-push', channel, open: false });
+    }
+  });
+  event.waitUntil(Promise.all([alert, refresh]));
 });
+
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(self.clients.openWindow('/?chat=1'));
+  event.waitUntil((async () => {
+    const clients = (await windows()).filter(client => client.frameType !== 'nested');
+    const current = clients.find(client => client.focused) ??
+      clients.find(client => client.visibilityState === 'visible') ?? clients[0];
+    if (current) {
+      try {
+        const focused = await current.focus();
+        focused.postMessage({ type: 'wystawka-push', channel, open: true });
+        return;
+      } catch {
+        // The window may have closed while the user was tapping the alert.
+      }
+    }
+    await self.clients.openWindow('/?chat=1');
+  })());
 });

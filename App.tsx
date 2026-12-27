@@ -82,6 +82,7 @@ import { SpotlightBackground } from './src/components/SpotlightBackground';
 import { LoginScreenModal } from './src/components/LoginScreenModal';
 import { CountBadge } from './src/components/CountBadge';
 import { ReadMessage, useInboxCounts } from './src/hooks/useInboxCounts';
+import { handleWebPush } from './src/utils/webPush';
 import { radarCount } from './src/utils/inboxCounts';
 import { ItemChatModal } from './src/components/ItemChatModal';
 import { AccountNotice } from './src/components/AccountModerationTab';
@@ -760,8 +761,7 @@ export default function App() {
       void refreshInbox();
       if (currentUserRef.current?.id !== chatUserId || isChatModalVisibleRef.current ||
         neighborhoodSettingsRef.current.chatAlertsEnabled === false) return;
-      await notifyNewChatMessage(conversationId, chatUserId, hasChatPush(chatUserId) &&
-        (Platform.OS !== 'web' || document.visibilityState !== 'visible'));
+      await notifyNewChatMessage(conversationId, chatUserId, hasChatPush(chatUserId));
       setNotificationsLog(await StorageCache.getNotifications());
     });
   }, [chatUserId, refreshInbox]);
@@ -1552,6 +1552,36 @@ export default function App() {
     setDetailItem(null);
     setIsChatModalVisible(true);
   };
+
+  const [pushInboxKey, setPushInboxKey] = useState(0);
+  const onWorkerMessage = React.useEffectEvent((data: unknown) => {
+    handleWebPush(data, channel => {
+      void refreshInbox();
+      if (channel === 'radar') bumpHistory(version => version + 1);
+    }, channel => {
+      setDetailItem(null);
+      setShowWelcome(false);
+      if (channel === 'radar') {
+        setIsChatModalVisible(false);
+        setNotificationsVisible(true);
+        return;
+      }
+      setNotificationsVisible(false);
+      if (!chatUserId) openInboxFromPush.current = true;
+      // Reset a previously selected thread even if the inbox modal is already open.
+      setPushInboxKey(key => key + 1);
+      handleOpenChat();
+    });
+  });
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !navigator.serviceWorker) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin && event.origin !== window.location.origin) return;
+      onWorkerMessage(event.data);
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, []);
 
   // Handlery Panelu Administratora
   const handleUpdateAdminSettings = (next: AdminSettings) => {
@@ -2748,7 +2778,7 @@ export default function App() {
 
         {/* Modal czatu sąsiedzkiego o wystawce */}
         <ReadMessage.Provider value={refreshInbox}>
-        <ItemChatModal sendEnabled={options.chatSend&&!paused}
+        <ItemChatModal key={pushInboxKey} sendEnabled={options.chatSend&&!paused}
           fromProfile={fromProfile}
           visible={isChatModalVisible&&options.chat}
           onOpenListing={(item) => {

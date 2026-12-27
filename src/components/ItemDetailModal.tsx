@@ -17,13 +17,16 @@ import {
   Alert,
   Share,
   Platform,
-  Dimensions,
+  Pressable,
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { ListingPhotoViewer } from './ListingPhotoViewer';
 import { THEME, CATEGORIES, APP_FONT } from '../constants/categories';
 import { calculateDistance, formatRelativeTime, openNavigation, formatRemainingCountdown } from '../utils/helpers';
+
+const coverHeight = 280;
 
 export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   item,
@@ -51,10 +54,10 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   const [isVoting, setIsVoting] = useState(false);
   const [failedPhotos, setFailedPhotos] = useState<Record<string, boolean>>({});
   const globalConfig = useSettings();
+  const [photoIndex, setPhotoIndex] = useState<number | null>(null);
+  const [photoWidth, setPhotoWidth] = useState(0);
 
   if (!item) return null;
-
-  const windowWidth = Dimensions.get('window').width;
 
   const categoryMeta = CATEGORIES.find((c) => c.id === item.category) || CATEGORIES[CATEGORIES.length - 1];
   const isWystawka = item.type === 'wystawka';
@@ -162,6 +165,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
       onShow={() => {
         setNowMs(Date.now());
         setFailedPhotos({});
+        setPhotoIndex(null);
       }}
       onRequestClose={onDismissListing}
     >
@@ -217,45 +221,36 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
 
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {/* Main Photo */}
-          <View style={styles.imageWrapper}>
-            {item.photos && item.photos.length > 0 ? (
-              item.photos.length === 1 ? (
-                failedPhotos[item.photos[0]] ? (
-                  <View style={styles.placeholderWrapper}>
-                    <MaterialCommunityIcons name="image-off-outline" size={48} color="#94A3B8" />
-                  </View>
-                ) : (
-                  <Image
-                    source={{ uri: item.photos[0] }}
-                    style={styles.photo}
-                    resizeMode="cover"
-                    onError={() =>
-                      setFailedPhotos((prev) => ({ ...prev, [item.photos[0]]: true }))
-                    }
-                  />
-                )
-              ) : (
-                <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
-                  {item.photos.map((uri, idx) =>
-                    failedPhotos[uri] ? (
-                      <View
-                        key={`${uri}-${idx}`}
-                        style={[styles.placeholderWrapper, { width: windowWidth }]}
-                      >
-                        <MaterialCommunityIcons name="image-off-outline" size={48} color="#94A3B8" />
-                      </View>
-                    ) : (
+          <View style={styles.imageWrapper} onLayout={event => setPhotoWidth(event.nativeEvent.layout.width)}>
+            {item.photos?.length ? (
+              <ScrollView horizontal pagingEnabled scrollEnabled={item.photos.length > 1} showsHorizontalScrollIndicator={false}>
+                {item.photos.map((uri, idx) =>
+                  failedPhotos[uri] ? (
+                    <View key={idx} style={[styles.placeholderWrapper, { width: photoWidth, height: coverHeight }]}>
+                      <MaterialCommunityIcons name="image-off-outline" size={48} color="#94A3B8" />
+                    </View>
+                  ) : (
+                    <Pressable
+                      key={idx}
+                      style={{ width: photoWidth, height: coverHeight }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Powiększ zdjęcie ${idx + 1} z ${item.photos.length}`}
+                      onPress={() => setPhotoIndex(idx)}
+                    >
                       <Image
-                        key={`${uri}-${idx}`}
                         source={{ uri }}
-                        style={[styles.photo, { width: windowWidth }]}
+                        style={styles.photo}
                         resizeMode="cover"
-                        onError={() => setFailedPhotos((prev) => ({ ...prev, [uri]: true }))}
+                        onError={() => setFailedPhotos(prev => ({ ...prev, [uri]: true }))}
                       />
-                    )
-                  )}
-                </ScrollView>
-              )
+                      <View style={styles.expandPhoto} pointerEvents="none">
+                        <MaterialCommunityIcons name="magnify-plus-outline" size={21} color="#FFFFFF" />
+                        <Text style={styles.typeBadgeText}>{item.photos.length > 1 ? `${idx + 1} / ${item.photos.length}` : 'Powiększ'}</Text>
+                      </View>
+                    </Pressable>
+                  )
+                )}
+              </ScrollView>
             ) : (
               <View style={styles.placeholderWrapper}>
                 <MaterialCommunityIcons name="image-off-outline" size={48} color="#94A3B8" />
@@ -263,7 +258,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
             )}
 
             {/* Badges on image */}
-            <View style={[styles.typeBadge, isWystawka ? styles.wystawkaBadge : styles.oddamBadge]}>
+            <View pointerEvents="none" style={[styles.typeBadge, isWystawka ? styles.wystawkaBadge : styles.oddamBadge]}>
               <MaterialCommunityIcons 
                 name={isWystawka ? 'dump-truck' : 'gift-outline'} 
                 size={14} 
@@ -606,6 +601,13 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
           </View>
         </ScrollView>
       </SafeAreaView>
+      {visible && photoIndex !== null && item.photos?.length > 0 && (
+        <ListingPhotoViewer
+          photos={item.photos}
+          initialIndex={photoIndex}
+          onClose={() => setPhotoIndex(null)}
+        />
+      )}
     </Modal>
   );
 };
@@ -641,10 +643,14 @@ const baseStyles = StyleSheet.create({
     paddingBottom: 40,
   },
   imageWrapper: {
-    height: 280,
+    height: coverHeight,
     width: '100%',
     position: 'relative',
     backgroundColor: '#E2E8F0',
+  },
+  expandPhoto: {
+    position: 'absolute', right: 12, bottom: 12, paddingVertical: 6, paddingHorizontal: 10,
+    flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: 'rgba(0, 26, 28, 0.8)', borderRadius: 18,
   },
   photo: {
     width: '100%',

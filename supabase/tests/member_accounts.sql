@@ -9,7 +9,7 @@ begin
  insert into auth.sessions(id,user_id,created_at) values(sid,c,now());
  insert into public.items(id,user_id,title,author_name,category,type,latitude,longitude,photos)
  values(a::text,a,'Fotel','Ada','meble','oddam',52,21,array['https://example.org/a.jpg']),
- (b::text,b,'Stół','Bartek','meble','oddam',52,21,'{}');
+ (b::text,b,'Stół','Bartek','meble','oddam',52,21,array['https://example.org/b.jpg']);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',a,'is_anonymous',false)::text,true);
  set local role authenticated;
  insert into public.member_profiles(display_name,town) values('Ada','Łódź');
